@@ -68,6 +68,12 @@ class _AccountEditSheetState extends State<AccountEditSheet> {
     setState(() {});
   }
 
+  bool _hasUnsavedChanges() {
+    return _nameController.text != widget.accountBalance.account.name ||
+        _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -88,8 +94,10 @@ class _AccountEditSheetState extends State<AccountEditSheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not save account. ${friendlyErrorMessage(error)}',
       );
@@ -130,6 +138,8 @@ class _AccountEditSheetState extends State<AccountEditSheet> {
     return AppFormPage(
       title: 'Edit Account',
       accent: _accountColor,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -277,7 +287,7 @@ class _AccountEditSheetState extends State<AccountEditSheet> {
               accent: _accountColor,
               saveLabel: 'Save Changes',
               isSaving: _isSaving,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],

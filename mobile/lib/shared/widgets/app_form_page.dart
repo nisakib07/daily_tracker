@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 /// Dark ink for labels on the light neon accents.
 const appFormDarkLabel = Color(0xFF04231A);
 
@@ -13,6 +15,38 @@ Color appFormLabelColor(Color accent) {
   return onDark >= onWhite ? appFormDarkLabel : Colors.white;
 }
 
+/// Asks whether to throw away what was entered on a form. Returns true to
+/// discard it.
+Future<bool> confirmDiscardChanges(BuildContext context) async {
+  final discard = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      icon: const Icon(Icons.delete_outline, color: AppTheme.neonRose),
+      title: const Text('Discard changes?', textAlign: TextAlign.center),
+      content: const Text(
+        "What you entered hasn't been saved and will be lost.",
+        textAlign: TextAlign.center,
+      ),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Keep editing'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.neonRose,
+            foregroundColor: appFormLabelColor(AppTheme.neonRose),
+          ),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Discard'),
+        ),
+      ],
+    ),
+  );
+  return discard ?? false;
+}
+
 class AppFormPage extends StatelessWidget {
   const AppFormPage({
     super.key,
@@ -20,6 +54,8 @@ class AppFormPage extends StatelessWidget {
     required this.accent,
     required this.child,
     this.actions,
+    this.isSaving = false,
+    this.hasUnsavedChanges,
   });
 
   final String title;
@@ -27,62 +63,86 @@ class AppFormPage extends StatelessWidget {
   final Widget child;
   final List<Widget>? actions;
 
+  /// While a save runs, the page can't be closed by its close button or the
+  /// back gesture, so a save that still goes through isn't mistaken for a
+  /// cancelled one.
+  final bool isSaving;
+
+  /// Whether leaving now would throw away something the user entered. When
+  /// given, it's checked whenever the user tries to leave (close button,
+  /// back gesture, or a Cancel that calls [Navigator.maybePop]), and they're
+  /// asked first if it returns true.
+  final bool Function()? hasUnsavedChanges;
+
+  Future<void> _close(BuildContext context) async {
+    if (isSaving) return;
+    final dirty = hasUnsavedChanges?.call() ?? false;
+    if (dirty && !await confirmDiscardChanges(context)) return;
+    if (context.mounted) Navigator.of(context).pop(false);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Close',
-          onPressed: () => Navigator.of(context).pop(false),
-          icon: const Icon(Icons.close),
+    return PopScope<Object?>(
+      canPop: !isSaving && hasUnsavedChanges == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _close(context);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Close',
+            onPressed: isSaving ? null : () => _close(context),
+            icon: const Icon(Icons.close),
+          ),
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          actions: actions,
         ),
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: actions,
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth > 640
-                ? 640.0
-                : constraints.maxWidth;
-            return Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                width: width,
-                height: constraints.maxHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    border: Border(
-                      top: BorderSide(color: accent, width: 3),
-                      left: constraints.maxWidth > 640
-                          ? BorderSide(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.outlineVariant,
-                            )
-                          : BorderSide.none,
-                      right: constraints.maxWidth > 640
-                          ? BorderSide(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.outlineVariant,
-                            )
-                          : BorderSide.none,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: accent.withValues(alpha: 0.16),
-                        blurRadius: 32,
-                        offset: const Offset(0, -6),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth > 640
+                  ? 640.0
+                  : constraints.maxWidth;
+              return Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: width,
+                  height: constraints.maxHeight,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      border: Border(
+                        top: BorderSide(color: accent, width: 3),
+                        left: constraints.maxWidth > 640
+                            ? BorderSide(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.outlineVariant,
+                              )
+                            : BorderSide.none,
+                        right: constraints.maxWidth > 640
+                            ? BorderSide(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.outlineVariant,
+                              )
+                            : BorderSide.none,
                       ),
-                    ],
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.16),
+                          blurRadius: 32,
+                          offset: const Offset(0, -6),
+                        ),
+                      ],
+                    ),
+                    child: FocusTraversalGroup(child: child),
                   ),
-                  child: FocusTraversalGroup(child: child),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

@@ -98,6 +98,13 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   bool _isSaving = false;
   String? _error;
 
+  // What the form started with, to tell whether leaving would lose
+  // anything the user picked or typed.
+  String? _initialAccountId;
+  String? _initialToAccountId;
+  String? _initialCategory;
+  late DateTime _initialDate;
+
   bool get _isIncome => widget.kind == TransactionEntryKind.income;
   bool get _isExpense => widget.kind == TransactionEntryKind.expense;
   bool get _isTransfer => widget.kind == TransactionEntryKind.transfer;
@@ -143,6 +150,10 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     if (_isExpense) {
       _loadQuickAddShortcuts();
     }
+    _initialAccountId = _primaryAccountId;
+    _initialToAccountId = _toAccountId;
+    _initialCategory = _category;
+    _initialDate = _selectedDate;
     MimiTime.instance.enabled.addListener(_onMimiTimeChanged);
   }
 
@@ -152,6 +163,15 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  bool _hasUnsavedChanges() {
+    return _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty ||
+        _primaryAccountId != _initialAccountId ||
+        _toAccountId != _initialToAccountId ||
+        _category != _initialCategory ||
+        !DateUtils.isSameDay(_selectedDate, _initialDate);
   }
 
   void _onMimiTimeChanged() {
@@ -172,6 +192,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     final categories = await CategoryStore().loadMerged(kind);
     if (!mounted) return;
     setState(() {
+      final untouched = _category == _initialCategory;
       _categories = categories;
       // The built-in shown before the list loaded may have been removed or
       // renamed since. The dropdown's value has to be one of its items, and
@@ -179,6 +200,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
       if (!categories.contains(_category)) {
         _category = categories.isEmpty ? null : categories.first;
       }
+      if (untouched) _initialCategory = _category;
     });
   }
 
@@ -233,8 +255,10 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(() => _error = 'Could not save. ${friendlyErrorMessage(error)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -300,6 +324,8 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     return AppFormPage(
       title: _title,
       accent: _accent,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -424,7 +450,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
               saveLabel: _title,
               isSaving: _isSaving,
               canSave: canSave,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],
@@ -473,6 +499,12 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
   late DateTime _selectedDate;
   bool _isSaving = false;
   String? _error;
+
+  // What the form started with, to tell whether leaving would lose an edit.
+  String? _originalAccountId;
+  String? _originalToAccountId;
+  String? _originalPersonId;
+  String? _originalCategory;
 
   TransactionRecord get _transaction => widget.transaction;
   bool get _isTransfer => _transaction.type == 'transfer';
@@ -572,6 +604,10 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
       _categories = _withCurrentCategory(_defaultCategoryList);
       _loadCategories();
     }
+    _originalAccountId = _accountId;
+    _originalToAccountId = _toAccountId;
+    _originalPersonId = _personId;
+    _originalCategory = _category;
   }
 
   @override
@@ -579,6 +615,16 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  bool _hasUnsavedChanges() {
+    return _amountController.text != _amountText(_transaction.amount) ||
+        _noteController.text != (_transaction.note ?? '') ||
+        _accountId != _originalAccountId ||
+        _toAccountId != _originalToAccountId ||
+        _personId != _originalPersonId ||
+        _category != _originalCategory ||
+        !DateUtils.isSameDay(_selectedDate, _transaction.displayDate);
   }
 
   List<String> get _defaultCategoryList {
@@ -604,12 +650,14 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
     final categories = await CategoryStore().loadMerged(kind);
     if (!mounted) return;
     setState(() {
+      final untouched = _category == _originalCategory;
       // A transaction saved without a category starts on the first one in
       // the user's list, not on a built-in they may have removed. One saved
       // with a category keeps it, even if it's no longer in the list.
       if (_transaction.category == null && !categories.contains(_category)) {
         _category = categories.isEmpty ? null : categories.first;
       }
+      if (untouched) _originalCategory = _category;
       _categories = _withCurrentCategory(categories);
     });
   }
@@ -648,8 +696,10 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not save changes. ${friendlyErrorMessage(error)}',
       );
@@ -692,6 +742,8 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
     return AppFormPage(
       title: 'Edit Transaction',
       accent: _accent,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -813,7 +865,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
               saveLabel: 'Save Changes',
               isSaving: _isSaving,
               canSave: canSave,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],

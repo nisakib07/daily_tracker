@@ -189,6 +189,14 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
     setState(() => _error = null);
   }
 
+  bool _hasUnsavedChanges() {
+    if (_newCategoryController.text.trim().isNotEmpty) return true;
+    return _controllers.entries.any((entry) {
+      final saved = _initialText(widget.existingBudgets[entry.key]);
+      return entry.value.text.trim() != saved;
+    });
+  }
+
   Future<void> _save() async {
     final values = <String, double>{};
 
@@ -217,8 +225,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not save budgets. ${friendlyErrorMessage(error)}',
       );
@@ -250,8 +260,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () =>
             _error = 'Could not clear budgets. ${friendlyErrorMessage(error)}',
@@ -266,6 +278,8 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
     return AppFormPage(
       title: 'Set Budgets',
       accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       actions: [
         IconButton(
           key: const ValueKey('budget-suggest'),
@@ -396,7 +410,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
             accent: AppTheme.neonCyan,
             saveLabel: 'Save Budgets',
             isSaving: _isSaving || _isSuggesting,
-            onCancel: () => Navigator.of(context).pop(false),
+            onCancel: () => Navigator.of(context).maybePop(false),
             onSave: _save,
           ),
         ],

@@ -106,6 +106,13 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
     super.dispose();
   }
 
+  bool _hasUnsavedChanges() {
+    return _nameController.text.trim().isNotEmpty ||
+        _descriptionController.text.trim().isNotEmpty ||
+        _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -127,8 +134,10 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error =
             'Could not create investment. ${friendlyErrorMessage(error)}',
@@ -148,6 +157,8 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
     return AppFormPage(
       title: 'New Investment',
       accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: _InvestmentSheetBody(
@@ -159,7 +170,7 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
           isSaving: _isSaving,
           canSave: widget.accounts.isNotEmpty,
           error: _error,
-          onCancel: () => Navigator.of(context).pop(false),
+          onCancel: () => Navigator.of(context).maybePop(false),
           onSave: _save,
           children: [
             _InvestmentAmountField(
@@ -266,6 +277,11 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
     super.dispose();
   }
 
+  bool _hasUnsavedChanges() {
+    return _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -286,8 +302,10 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not add funds. ${friendlyErrorMessage(error)}',
       );
@@ -306,6 +324,8 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
     return AppFormPage(
       title: 'Add Funds',
       accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: _InvestmentSheetBody(
@@ -317,7 +337,7 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
           isSaving: _isSaving,
           canSave: widget.accounts.isNotEmpty,
           error: _error,
-          onCancel: () => Navigator.of(context).pop(false),
+          onCancel: () => Navigator.of(context).maybePop(false),
           onSave: _save,
           children: [
             _InvestmentAmountField(
@@ -415,6 +435,12 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
     super.dispose();
   }
 
+  bool _hasUnsavedChanges() {
+    return _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty ||
+        _closeInvestment;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -436,8 +462,10 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () =>
             _error = 'Could not record return. ${friendlyErrorMessage(error)}',
@@ -459,6 +487,8 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
     return AppFormPage(
       title: 'Record Return',
       accent: AppTheme.neonEmerald,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: _InvestmentSheetBody(
@@ -470,7 +500,7 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
           isSaving: _isSaving,
           canSave: canSave,
           error: _error,
-          onCancel: () => Navigator.of(context).pop(false),
+          onCancel: () => Navigator.of(context).maybePop(false),
           onSave: _save,
           children: [
             _InvestmentAmountField(
