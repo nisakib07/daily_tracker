@@ -11,11 +11,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _july = '2026-07-01';
 const _june = '2026-06-01';
 
-/// apply_money_mutation from before migration 005.
-final _unsupportedKind = _error(400, '22023', 'Unsupported mutation kind: x');
+/// What apply_money_mutation from before migration 005 answers.
+const _unsupportedKind = {
+  'code': '22023',
+  'message': 'Unsupported mutation kind: x',
+};
 
-/// No apply_money_mutation at all (migration 003 not run).
-final _missingFunction = _error(404, 'PGRST202', 'Could not find function');
+/// What the server answers without apply_money_mutation (no migration 003).
+const _missingFunction = {
+  'code': 'PGRST202',
+  'message': 'Could not find the function',
+};
 
 void main() {
   late _FakeSupabase server;
@@ -156,13 +162,15 @@ Map<String, num> _budgetsOf(_FakeSupabase server, String month) {
   return found;
 }
 
-http.Response _json(Object? body, [int status = 200]) {
+/// A JSON answer to [request] (postgrest reads the request back from it).
+http.Response _json(http.Request request, Object? body, [int status = 200]) {
   const headers = {'content-type': 'application/json; charset=utf-8'};
-  return http.Response(jsonEncode(body), status, headers: headers);
-}
-
-http.Response _error(int status, String code, String message) {
-  return _json({'code': code, 'message': message}, status);
+  return http.Response(
+    jsonEncode(body),
+    status,
+    headers: headers,
+    request: request,
+  );
 }
 
 /// Answers the repository's requests the way Supabase would, from tables
@@ -170,8 +178,9 @@ http.Response _error(int status, String code, String message) {
 class _FakeSupabase {
   _FakeSupabase({this.rpcError});
 
-  /// What apply_money_mutation answers; null means it applies the change.
-  final http.Response? rpcError;
+  /// The error apply_money_mutation answers with; null means it applies
+  /// the change.
+  final Map<String, String>? rpcError;
 
   final budgets = <Map<String, dynamic>>[];
   final transactions = <Map<String, dynamic>>[];
@@ -196,7 +205,9 @@ class _FakeSupabase {
     final path = request.url.pathSegments;
     if (path.contains('rpc')) {
       rpcCalls.add(jsonDecode(request.body) as Map<String, dynamic>);
-      return rpcError ?? _json({'applied': true, 'duplicate': false});
+      final error = rpcError;
+      if (error != null) return _json(request, error, 400);
+      return _json(request, {'applied': true, 'duplicate': false});
     }
 
     final rows = path.last == 'budgets' ? budgets : transactions;
@@ -211,7 +222,9 @@ class _FakeSupabase {
       return true;
     }
 
-    if (request.method == 'GET') return _json(rows.where(matches).toList());
+    if (request.method == 'GET') {
+      return _json(request, rows.where(matches).toList());
+    }
 
     _writeCount++;
     if (_writeCount == dropWrite) {
@@ -224,18 +237,18 @@ class _FakeSupabase {
         for (final row in body is List ? body : [body]) {
           rows.add({'id': 'new-$_writeCount', ...row as Map<String, dynamic>});
         }
-        return _json(<Object>[], 201);
+        return _json(request, <Object>[], 201);
       case 'PATCH':
         final changes = jsonDecode(request.body) as Map<String, dynamic>;
         final changed = rows.where(matches).toList();
         for (final row in changed) {
           row.addAll(changes);
         }
-        return _json(changed);
+        return _json(request, changed);
       default:
         final removed = rows.where(matches).toList();
         rows.removeWhere(matches);
-        return _json(removed);
+        return _json(request, removed);
     }
   }
 }
