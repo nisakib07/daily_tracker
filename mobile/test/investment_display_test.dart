@@ -9,67 +9,65 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   for (final size in const [Size(320, 568), Size(1440, 900)]) {
-    testWidgets(
-      'an active investment shows money still invested, not a loss '
-      '(${size.width.toInt()}x${size.height.toInt()})',
-      (tester) async {
-        await _pumpDashboard(tester, size, _activeOnly);
-        await tester.pumpAndSettle();
-        await _openTab(tester, 'dashboard-tab-investments');
+    final label = '${size.width.toInt()}x${size.height.toInt()}';
 
-        final headline = find.byKey(
-          const ValueKey('investment-summary-headline'),
-        );
-        await _scrollTo(tester, headline);
-        expect(find.text('STILL INVESTED'), findsOneWidget);
-        expect(tester.widget<Text>(headline).data, '৳100,000');
-        expect(
-          find.text('Profit or loss shows once an investment is closed.'),
-          findsOneWidget,
-        );
-        expect(find.textContaining('ROI'), findsNothing);
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('investment-summary-card')),
-            matching: find.textContaining('-৳'),
-          ),
-          findsNothing,
-        );
+    testWidgets('an active investment shows as still invested ($label)', (
+      tester,
+    ) async {
+      await _pumpDashboard(tester, size, _activeOnly);
+      await tester.pumpAndSettle();
+      await _openTab(tester, 'dashboard-tab-investments');
 
-        await _scrollTo(tester, find.text('0.0% returned so far'));
-        expect(find.text('Still invested'), findsOneWidget);
-        expect(find.text('0.0% returned so far'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      final headline = find.byKey(
+        const ValueKey('investment-summary-headline'),
+      );
+      await _scrollTo(tester, headline);
+      expect(find.text('STILL INVESTED'), findsOneWidget);
+      expect(tester.widget<Text>(headline).data, '৳100,000');
+      expect(
+        find.text('Profit or loss shows once an investment is closed.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('ROI'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('investment-summary-card')),
+          matching: find.textContaining('-৳'),
+        ),
+        findsNothing,
+      );
 
-    testWidgets(
-      'profit and ROI come from closed investments only '
-      '(${size.width.toInt()}x${size.height.toInt()})',
-      (tester) async {
-        await _pumpDashboard(tester, size, _mixed);
-        await tester.pumpAndSettle();
-        await _openTab(tester, 'dashboard-tab-investments');
+      await _scrollTo(tester, find.text('0.0% returned so far'));
+      expect(find.text('Still invested'), findsOneWidget);
+      expect(find.text('0.0% returned so far'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
-        final headline = find.byKey(
-          const ValueKey('investment-summary-headline'),
-        );
-        await _scrollTo(tester, headline);
-        expect(find.text('REALIZED PROFIT / LOSS'), findsOneWidget);
-        // Fixed deposit: ৳100,000 in, ৳120,000 back. The active ৳50,000
-        // (৳5,000 back so far) isn't counted as a loss.
-        expect(tester.widget<Text>(headline).data, '+৳20,000');
-        expect(find.text('+20.0% ROI'), findsWidgets);
-        expect(
-          find.text('From 1 closed investment. ৳45,000 is still invested.'),
-          findsOneWidget,
-        );
+    testWidgets('profit and ROI come from closed investments only ($label)', (
+      tester,
+    ) async {
+      await _pumpDashboard(tester, size, _mixed);
+      await tester.pumpAndSettle();
+      await _openTab(tester, 'dashboard-tab-investments');
 
-        await _scrollTo(tester, find.text('10.0% returned so far'));
-        expect(find.text('10.0% returned so far'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      final headline = find.byKey(
+        const ValueKey('investment-summary-headline'),
+      );
+      await _scrollTo(tester, headline);
+      expect(find.text('REALIZED PROFIT / LOSS'), findsOneWidget);
+      // Fixed deposit: ৳100,000 in, ৳120,000 back. The active ৳50,000
+      // (৳5,000 back so far) isn't counted as a loss.
+      expect(tester.widget<Text>(headline).data, '+৳20,000');
+      expect(find.text('+20.0% ROI'), findsWidgets);
+      expect(
+        find.text('From 1 closed investment. ৳45,000 is still invested.'),
+        findsOneWidget,
+      );
+
+      await _scrollTo(tester, find.text('10.0% returned so far'));
+      expect(find.text('10.0% returned so far'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('the investment insight never calls active capital a loss', (

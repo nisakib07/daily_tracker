@@ -177,10 +177,7 @@ DashboardSnapshot _snapshot({required double food, double rent = 15000}) {
     accounts: [_cash],
     people: const [],
     investments: const [],
-    budgets: [
-      _budget('Food', 5000, month),
-      _budget('Transport', 2000, month),
-    ],
+    budgets: [_budget('Food', 5000, month), _budget('Transport', 2000, month)],
     transactions: [
       _tx(id: 'salary', type: 'income', amount: 20000, category: 'Salary'),
       _tx(id: 'food', type: 'expense', amount: food, category: 'Food'),
