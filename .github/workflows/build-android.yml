@@ -54,8 +54,21 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
-      - name: Test
-        run: flutter test
+      - name: Test (temporary report)
+        shell: bash
+        run: |
+          # Temporary: failing tests as annotations, in parts (about 4 KB each).
+          report() {
+            grep -v -E ' available\)$|^Resolving dependencies|^Downloading packages|^Got dependencies|newer versions incompatible|flutter pub outdated|package:(flutter_test|test_api|stack_trace|fake_async|matcher)/|dart:async|asynchronous suspension|asynchronous gap' "$2" | tr -d '\r' | sed -e 's/%/%25/g' > "$1.short" || true
+            split -b 2500 "$1.short" "$1.part."
+            n=0
+            for part in "$1".part.*; do
+              n=$((n+1)); [ $n -gt 9 ] && break
+              body=$(awk '{printf "%s%%0A", $0}' "$part")
+              echo "::notice title=$1 $n::$body"
+            done
+          }
+          if ! timeout 900 flutter test --reporter failures-only > test.txt 2>&1; then report test test.txt; exit 1; fi
 
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
