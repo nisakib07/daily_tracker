@@ -330,6 +330,21 @@ void main() {
       );
       expect(find.text('CARD · ARCHIVED'), findsOneWidget);
 
+      final add = find.byKey(const ValueKey('add-account-button'));
+      // On a small phone the + button covers it until the list moves up.
+      await tester.dragUntilVisible(
+        add.hitTestable(),
+        _dashboardScrollable(),
+        const Offset(0, -100),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountCreateSheet), findsOneWidget);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountCreateSheet), findsNothing);
+
       final archivedLink = find.byKey(
         const ValueKey('archived-accounts-button'),
       );
@@ -339,12 +354,6 @@ void main() {
         scrollable: _dashboardScrollable(),
       );
       expect(find.text('Archived accounts (2)'), findsOneWidget);
-
-      final add = find.byKey(const ValueKey('add-account-button'));
-      await tester.ensureVisible(add);
-      await tester.tap(add);
-      await tester.pumpAndSettle();
-      expect(find.byType(AccountCreateSheet), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
