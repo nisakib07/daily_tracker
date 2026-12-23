@@ -42,4 +42,44 @@ void main() {
     expect(await second.read('entry-a'), 'value-a');
     expect(await second.read('entry-b'), 'value-b');
   });
+
+  test('a key that cannot be read for a moment neither deletes the stored '
+      'value nor keeps failing', () async {
+    final keyStore = _FlakyKeyStore();
+    final prefs = await SharedPreferences.getInstance();
+    final writer = SecureDashboardCacheStore(
+      keyStore: keyStore,
+      preferences: prefs,
+    );
+    await writer.write('queue', 'unsynced changes');
+
+    final reader = SecureDashboardCacheStore(
+      keyStore: keyStore,
+      preferences: prefs,
+    );
+    keyStore.failReads = 1;
+    await expectLater(reader.read('queue'), throwsA(isA<StateError>()));
+    expect(prefs.getString('queue'), isNotNull);
+
+    expect(await reader.read('queue'), 'unsynced changes');
+  });
+}
+
+/// A platform key store whose next [failReads] reads throw, like a
+/// Keystore hiccup.
+class _FlakyKeyStore implements SecureKeyStore {
+  final _inner = MemorySecureKeyStore();
+  int failReads = 0;
+
+  @override
+  Future<String?> read(String key) async {
+    if (failReads > 0) {
+      failReads--;
+      throw StateError('Keystore unavailable');
+    }
+    return _inner.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) => _inner.write(key, value);
 }

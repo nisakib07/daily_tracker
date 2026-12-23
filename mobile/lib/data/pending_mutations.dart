@@ -14,9 +14,14 @@ import 'offline_mutation_queue.dart';
 /// mutation id, which the server also uses as their id.
 ///
 /// Mutations whose ids are in [alreadySaved] were saved by the server but
-/// aren't in [snapshot] yet (it was fetched before them). They're applied
-/// the same way so a save shows at once, without waiting for the full
-/// refresh, but their rows aren't marked pending.
+/// may not be in [snapshot] yet (it may have been fetched before them).
+/// They're applied the same way so a save shows at once, without waiting
+/// for the full refresh, but their rows aren't marked pending.
+///
+/// From migration 004 on, the server gives the transaction a mutation
+/// creates the mutation's own id. A mutation whose transaction is already
+/// in [snapshot] (saved, or queued but actually saved before its answer was
+/// lost) then adds nothing, so it's never counted twice.
 DashboardSnapshot applyPendingMutations(
   DashboardSnapshot snapshot,
   List<QueuedMoneyMutation> pending, {
@@ -29,6 +34,7 @@ DashboardSnapshot applyPendingMutations(
   final investments = [...snapshot.investments];
   final transactions = [...snapshot.transactions];
   final budgets = [...snapshot.budgets];
+  final onServer = {for (final item in snapshot.transactions) item.id};
 
   for (final mutation in pending) {
     final payload = mutation.payload;
@@ -48,6 +54,7 @@ DashboardSnapshot applyPendingMutations(
       double? amount,
       DateTime? at,
     }) {
+      if (onServer.contains(mutation.id)) return;
       _insertByDate(
         transactions,
         TransactionRecord(

@@ -109,6 +109,9 @@ class OfflineMutationQueue {
 
   int get pendingCount => _mutations.length;
 
+  /// Whether a sync is running right now.
+  bool get isDraining => _drainFuture != null;
+
   /// Mutations waiting to sync, oldest first.
   List<QueuedMoneyMutation> get pendingMutations =>
       List.unmodifiable(_mutations);
@@ -131,22 +134,44 @@ class OfflineMutationQueue {
     );
   }
 
-  Future<void> load() {
-    return _loadFuture ??= _read();
+  /// Reads the saved queue once. If it can't be read (the encryption key
+  /// is unavailable for now), the next call tries again instead of
+  /// treating the queue as empty for the rest of the session.
+  Future<void> load() async {
+    final future = _loadFuture ??= _read();
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_loadFuture, future)) _loadFuture = null;
+      rethrow;
+    }
   }
 
   Future<void> enqueue(QueuedMoneyMutation mutation) async {
     await load();
     if (_mutations.any((item) => item.id == mutation.id)) return;
     _mutations.add(mutation);
-    await _persist();
+    try {
+      await _persist();
+    } catch (_) {
+      // Not saved on the phone, so don't pretend it is: the caller reports
+      // the failure, and nothing syncs later behind the user's back.
+      _mutations.removeWhere((item) => item.id == mutation.id);
+      rethrow;
+    }
   }
 
-  Future<int> drain(IdempotentMoneyMutationExecutor executor) async {
+  /// Syncs queued mutations in order. [isCancelled] is checked before each
+  /// one, so signing out stops the sync instead of sending the rest of the
+  /// queue without a session (which would mark it all as failed).
+  Future<int> drain(
+    IdempotentMoneyMutationExecutor executor, {
+    bool Function()? isCancelled,
+  }) async {
     final inFlight = _drainFuture;
     if (inFlight != null) return inFlight;
 
-    final future = _drain(executor);
+    final future = _drain(executor, isCancelled ?? () => false);
     _drainFuture = future;
     try {
       return await future;
@@ -155,17 +180,21 @@ class OfflineMutationQueue {
     }
   }
 
-  Future<int> _drain(IdempotentMoneyMutationExecutor executor) async {
+  Future<int> _drain(
+    IdempotentMoneyMutationExecutor executor,
+    bool Function() isCancelled,
+  ) async {
     await load();
     var applied = 0;
 
-    while (_mutations.isNotEmpty) {
+    while (_mutations.isNotEmpty && !isCancelled()) {
       final mutation = _mutations.first;
       try {
         await executor.executeMutation(mutation);
       } catch (error) {
-        // Offline: keep everything queued, in order, for the next drain.
-        if (isRetryableMutationError(error)) return applied;
+        // Offline, or stopped (signed out) while it was being sent: keep
+        // everything queued, in order, for the next drain.
+        if (isRetryableMutationError(error) || isCancelled()) return applied;
 
         final attempted = mutation.failedWith(error);
         if (!isPermanentMutationError(error) &&

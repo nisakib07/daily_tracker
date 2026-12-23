@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_master/data/cached_money_data_source.dart';
+import 'package:money_master/data/category_store.dart';
 import 'package:money_master/data/money_repository.dart';
 import 'package:money_master/data/offline_mutation_queue.dart';
 import 'package:money_master/data/secure_cache_store.dart';
@@ -259,6 +260,164 @@ void main() {
     await cache.close();
   });
 
+  test('a save made while an older download runs is counted once, and the '
+      'refresh asked for after it downloads again', () async {
+    final remote = _ReadsLateRemote(_snapshot())..useMutationIds = true;
+    final cache = CachedMoneyDataSource(
+      remote,
+      cacheKey: 'save-during-early-refresh',
+      staleAfter: const Duration(days: 1),
+      cacheStore: MemoryDashboardCacheStore(),
+    );
+    remote.autoRelease = true;
+    await cache.fetchDashboard();
+    remote.autoRelease = false;
+
+    // Sent before the save, but it reads the table after the save has
+    // committed, so its answer already has the expense.
+    final early = cache.refresh();
+    await Future<void>.delayed(Duration.zero);
+    await cache.createMoneyOut(
+      amount: 40,
+      accountId: _account.id,
+      category: 'Food',
+      occurredAt: DateTime(2026, 7, 10, 12),
+    );
+    // What the dashboard does after every save.
+    final afterSave = cache.fetchDashboard();
+    remote.autoRelease = true;
+    remote.releaseAll();
+
+    final fromEarly = await early;
+    expect(
+      fromEarly.transactions.where((t) => t.type == 'expense'),
+      hasLength(1),
+    );
+    expect(fromEarly.totalBalance, 60);
+
+    // Not handed the early download: it downloads again.
+    final latest = await afterSave;
+    final expenses = latest.transactions.where((t) => t.type == 'expense');
+    expect(expenses.single.existsOnServer, isTrue);
+    expect(latest.totalBalance, 60);
+    expect(remote.fetchCount, 3);
+    await cache.close();
+  });
+
+  test('a save made while older changes wait to sync goes after them, so '
+      'the server gets them in order', () async {
+    final remote = _OfflineCapableDataSource(_snapshot());
+    final cache = CachedMoneyDataSource(
+      remote,
+      cacheKey: 'save-order',
+      staleAfter: const Duration(days: 1),
+      cacheStore: MemoryDashboardCacheStore(),
+    );
+    await cache.fetchDashboard();
+
+    remote.offline = true;
+    await cache.createMoneyOut(
+      amount: 40,
+      accountId: _account.id,
+      category: 'Food',
+      occurredAt: DateTime(2026, 7, 10, 12),
+    );
+    expect(cache.lastMutationQueued, isTrue);
+
+    remote.offline = false;
+    await cache.createMoneyIn(
+      amount: 25,
+      accountId: _account.id,
+      category: 'Gift',
+      occurredAt: DateTime(2026, 7, 10, 13),
+    );
+
+    expect(remote.executedKinds, ['money_out', 'money_in']);
+    expect(cache.lastMutationQueued, isFalse);
+    expect(cache.pendingMutationCount, 0);
+    await cache.close();
+  });
+
+  test('signing out stops a sync in progress, and the rest stays queued '
+      'for next time', () async {
+    final store = MemoryDashboardCacheStore();
+    final remote = _OfflineCapableDataSource(_snapshot());
+    final cache = CachedMoneyDataSource(
+      remote,
+      cacheKey: 'close-stops-sync',
+      staleAfter: const Duration(days: 1),
+      cacheStore: store,
+    );
+    await cache.fetchDashboard();
+    remote.offline = true;
+    for (final amount in [10.0, 20.0, 30.0]) {
+      await cache.createMoneyIn(
+        amount: amount,
+        accountId: _account.id,
+        category: 'Gift',
+        occurredAt: DateTime(2026, 7, 10, 12),
+      );
+    }
+    expect(cache.pendingMutationCount, 3);
+
+    remote.offline = false;
+    final gate = Completer<void>();
+    remote.beforeExecute = () => gate.future;
+    final sync = cache.retryFailedMutations();
+    await Future<void>.delayed(Duration.zero);
+    await cache.close();
+    gate.complete();
+    await sync;
+
+    expect(remote.executedKinds, ['money_in']);
+    final queue = OfflineMutationQueue(
+      store: store,
+      key: 'money_master.mutation_queue.close-stops-sync',
+    );
+    await queue.load();
+    expect(queue.pendingCount, 2);
+  });
+
+  test('renaming a category waits until changes on this phone have '
+      'synced', () async {
+    final remote = _RenamingRemote(_snapshot());
+    final cache = CachedMoneyDataSource(
+      remote,
+      cacheKey: 'rename-unsynced',
+      staleAfter: const Duration(days: 1),
+      cacheStore: MemoryDashboardCacheStore(),
+    );
+    await cache.fetchDashboard();
+    remote.offline = true;
+    await cache.createMoneyOut(
+      amount: 40,
+      accountId: _account.id,
+      category: 'Food',
+      occurredAt: DateTime(2026, 7, 10, 12),
+    );
+
+    await expectLater(
+      cache.renameCategory(
+        kind: CategoryKind.expense,
+        from: 'Food',
+        to: 'Meals',
+      ),
+      throwsA(isA<UnsyncedChangesException>()),
+    );
+    expect(remote.renames, isEmpty);
+
+    // Once back online the queued expense syncs first, then the rename runs.
+    remote.offline = false;
+    await cache.renameCategory(
+      kind: CategoryKind.expense,
+      from: 'Food',
+      to: 'Meals',
+    );
+    expect(remote.executedKinds, ['money_out']);
+    expect(remote.renames, ['Food->Meals']);
+    await cache.close();
+  });
+
   test('discarding a failed change removes it for good', () async {
     final store = MemoryDashboardCacheStore();
     final queue = OfflineMutationQueue(store: store, key: 'failed-discard');
@@ -500,6 +659,16 @@ class _OfflineCapableDataSource extends _FakeMoneyDataSource {
 
   bool offline = false;
 
+  /// Give a saved expense the mutation's id, as apply_money_mutation does
+  /// from migration 004 on.
+  bool useMutationIds = false;
+
+  /// Awaited before each mutation is applied, to hold one in flight.
+  Future<void> Function()? beforeExecute;
+
+  /// Kinds of the mutations applied, in the order the server got them.
+  final List<String> executedKinds = [];
+
   @override
   Future<DashboardSnapshot> fetchDashboard() async {
     if (offline) throw TimeoutException('offline');
@@ -509,6 +678,9 @@ class _OfflineCapableDataSource extends _FakeMoneyDataSource {
   @override
   Future<void> executeMutation(QueuedMoneyMutation mutation) async {
     if (offline) throw TimeoutException('offline');
+    final gate = beforeExecute;
+    if (gate != null) await gate();
+    executedKinds.add(mutation.kind);
     if (mutation.kind != 'money_out') return super.executeMutation(mutation);
     final at = DateTime.parse(mutation.payload['occurred_at'] as String);
     snapshot = DashboardSnapshot(
@@ -518,7 +690,7 @@ class _OfflineCapableDataSource extends _FakeMoneyDataSource {
       budgets: snapshot.budgets,
       transactions: [
         TransactionRecord(
-          id: 'server-${mutation.id}',
+          id: useMutationIds ? mutation.id : 'server-${mutation.id}',
           type: 'expense',
           amount: (mutation.payload['amount'] as num).toDouble(),
           fromAccountId: mutation.payload['account_id'] as String,
@@ -556,6 +728,50 @@ class _SlowRemote extends _OfflineCapableDataSource {
     }
     fetchCount++;
     return asked;
+  }
+}
+
+class _RenamingRemote extends _OfflineCapableDataSource
+    implements CategoryRenamer {
+  _RenamingRemote(super.snapshot);
+
+  final List<String> renames = [];
+
+  @override
+  Future<void> renameCategory({
+    required CategoryKind kind,
+    required String from,
+    required String to,
+  }) async {
+    if (offline) throw TimeoutException('offline');
+    renames.add('$from->$to');
+  }
+}
+
+/// Like [_SlowRemote], but reads the data only once released, so a save
+/// made while the request waits is already in its answer (it committed
+/// before the download read the table).
+class _ReadsLateRemote extends _OfflineCapableDataSource {
+  _ReadsLateRemote(super.snapshot);
+
+  bool autoRelease = false;
+  final _gates = <Completer<void>>[];
+
+  void releaseAll() {
+    for (final gate in _gates) {
+      if (!gate.isCompleted) gate.complete();
+    }
+  }
+
+  @override
+  Future<DashboardSnapshot> fetchDashboard() async {
+    if (!autoRelease) {
+      final gate = Completer<void>();
+      _gates.add(gate);
+      await gate.future;
+    }
+    fetchCount++;
+    return snapshot;
   }
 }
 

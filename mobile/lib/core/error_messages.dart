@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:http/http.dart' show ClientException;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/cached_money_data_source.dart';
 import '../data/network_error.dart';
 import 'app_logger.dart';
 
@@ -17,6 +18,7 @@ String friendlyErrorMessage(Object error) {
 }
 
 String _describe(Object error) {
+  if (error is UnsyncedChangesException) return error.message;
   if (error is TimeoutException) {
     return 'The server took too long to answer. Please try again.';
   }
