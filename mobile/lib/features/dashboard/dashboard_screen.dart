@@ -701,11 +701,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                               key: const ValueKey('dashboard-scroll-view'),
                               keyboardDismissBehavior:
                                   ScrollViewKeyboardDismissBehavior.onDrag,
+                              // The bottom leaves room for the Quick actions
+                              // button (56 + its 16 margin), so it doesn't
+                              // cover the last row's amount and menu.
                               padding: EdgeInsets.fromLTRB(
                                 contentPadding,
                                 wide ? 24 : 16,
                                 contentPadding,
-                                wide ? 48 : 32,
+                                wide ? 112 : 96,
                               ),
                               children: [
                                 if (_updateInfo case final update?) ...[
