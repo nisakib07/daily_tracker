@@ -20,12 +20,6 @@ concurrency:
   group: mobile-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# Flutter is pinned (flutter-version below, in every job) to the last
-# release this app was checked with. Stable 3.50 deprecates
-# package:flutter/material.dart (in favour of package:material_ui) and needs
-# Gradle 9.3.1, so it fails analyze and the Android build until the app is
-# moved to it. Move every job to a new version together.
-
 permissions:
   contents: read
 
@@ -42,7 +36,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.5
           cache: true
 
       - uses: actions/cache@v6
@@ -82,7 +75,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.5
           cache: true
 
       - uses: actions/cache@v6
@@ -125,7 +117,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.5
           cache: true
 
       - uses: actions/cache@v6
@@ -165,7 +156,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.5
           cache: true
 
       - uses: actions/cache@v6

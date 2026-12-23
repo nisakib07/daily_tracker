@@ -1178,3 +1178,13 @@ December 23, 2026 (app review, batch 1)
 - CI: Flutter pinned to 3.47.5 in every job. Stable 3.50 deprecates package:flutter/material.dart (package:material_ui) and needs Gradle 9.3.1, so it fails analyze and the Android build until the app is moved to it. The format step now prints the formatter's diff.
 - Tests: about 20 new test files (data layer, display, forms, auth, accessibility) at 320x568 and 1440x900 where UI.
 - Verified in CI (no Flutter SDK on this PC): dart format clean; flutter analyze no issues; flutter test 357 passed, 2 skipped (pre-existing skips).
+
+
+December 23, 2026 (Flutter 3.50)
+- Moved the app from Flutter 3.47.5 to the current stable (3.50.4, Dart 3.14) and removed the version pin from CI. Branch chore/flutter-stable-3.50.
+- Material: 3.50 deprecates package:flutter/material.dart, so analyze reported deprecated_member_use on every file importing it. Added material_ui ^1.14.0 (the same widgets as a pub package; it also re-exports package:flutter/widgets.dart, as the old library did) and switched all 64 imports in lib/ and test/. Nothing else needed the old library: go_router and fl_chart are declared in pubspec.yaml but never imported, nothing imports cupertino.dart or flutter_localizations, and flutter_test's find.byTooltip still matches material_ui tooltips through the RawTooltip they build. No ignores and no compatibility bridge.
+- Behaviour changes in material_ui since the frozen framework copy that may be visible: Material 3 dialog/sheet barriers are lighter (32% scrim instead of 54%), dragging a modal bottom sheet now respects PopScope, and an AlertDialog with only actions gets top padding. All tests passed unchanged.
+- Android: Flutter 3.50 refuses to build with Gradle below 9.3.1, AGP below 9.1.1 or the Kotlin Gradle Plugin below 2.4.10. Moved to the versions its own app template uses: Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20.
+- pubspec.lock is the one flutter pub get wrote in CI on 3.50.4 (adds material_ui, cupertino_ui and flutter_localizations; the test packages the SDK pins move to 3.50's versions; SDK floor Dart 3.13 / Flutter 3.47).
+- Note: go_router and fl_chart are unused dependencies. If go_router is ever used, it needs v18 or later, the first release built on material_ui.
+- Verified in CI (no Flutter SDK on this PC): dart format clean; flutter analyze no issues; flutter test all passed; web build and Android debug APK compile pass.
