@@ -47,15 +47,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Format check
-        # Shows what the formatter would change, not only which files.
-        run: dart format . && git diff --exit-code -- '*.dart'
-
-      - name: Analyze
-        run: flutter analyze
-
-      - name: Test
-        run: flutter test
+      - name: Format, analyze, test (temporary report)
+        shell: bash
+        run: |
+          report() {
+            body=$(head -c 30000 "$2" | tr -d '\r' | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=$1::$body"
+          }
+          status=0
+          dart format . > /dev/null
+          if ! git diff --exit-code -- '*.dart' > format.txt; then report "dart format diff" format.txt; status=1; fi
+          if ! flutter analyze > analyze.txt 2>&1; then report "flutter analyze" analyze.txt; status=1; fi
+          if ! flutter test --reporter failures-only > test.txt 2>&1; then report "flutter test" test.txt; status=1; fi
+          tail -n 3 test.txt
+          exit $status
 
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
