@@ -41,6 +41,7 @@ class DashboardScreen extends StatefulWidget {
     this.dataSource,
     this.updateChecker,
     this.signOut,
+    this.clock,
   });
 
   final User user;
@@ -52,6 +53,10 @@ class DashboardScreen extends StatefulWidget {
 
   /// Defaults to signing out of Supabase.
   final Future<void> Function()? signOut;
+
+  /// Defaults to [DateTime.now]. Tests pass their own clock to cross
+  /// midnight without waiting for it.
+  final DateTime Function()? clock;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -72,13 +77,49 @@ class _DashboardScreenState extends State<DashboardScreen>
   String _activityAccountFilter = 'all';
   String _activitySearchQuery = '';
   int _activityVisibleLimit = 100;
-  DateTime _selectedDay = DateTime.now();
-  DateTime _selectedActivityMonth = DateTime(
-    DateTime.now().year,
-    DateTime.now().month,
-  );
-  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  // Null means "follow the clock": today, or this month. They're only set
+  // when someone picks another day or month, so an app left open past
+  // midnight or month end moves on with the date instead of staying on
+  // yesterday.
+  DateTime? _pinnedDay;
+  DateTime? _pinnedActivityMonth;
+  DateTime? _pinnedMonth;
   AppUpdateInfo? _updateInfo;
+
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
+
+  DateTime get _selectedDay => _pinnedDay ?? _dateOnly(_now());
+
+  DateTime get _selectedActivityMonth =>
+      _pinnedActivityMonth ?? _monthOnly(_now());
+
+  DateTime get _selectedMonth => _pinnedMonth ?? _monthOnly(_now());
+
+  /// Pins [day], or follows the clock again when it's today.
+  void _selectDay(DateTime day) {
+    final date = _dateOnly(day);
+    _pinnedDay = _isSameDay(date, _now()) ? null : date;
+  }
+
+  /// Pins [month] for the Monthly snapshot and Budget, or follows the clock
+  /// again when it's this month.
+  void _selectMonth(DateTime month) {
+    final first = _monthOnly(month);
+    _pinnedMonth = _isSameMonth(first, _now()) ? null : first;
+  }
+
+  /// Moves the Activity month, and the Monthly snapshot and Budget with it.
+  void _selectActivityMonth(DateTime month) {
+    final first = _monthOnly(month);
+    _pinnedActivityMonth = _isSameMonth(first, _now()) ? null : first;
+    _selectMonth(first);
+  }
+
+  void _changeMonth(int months) {
+    final next = DateTime(_selectedMonth.year, _selectedMonth.month + months);
+    if (next.isAfter(_monthOnly(_now()))) return;
+    setState(() => _selectMonth(next));
+  }
 
   MoneyDataSource get _dataSource =>
       widget.dataSource ?? MoneyRepository(Supabase.instance.client);
@@ -132,6 +173,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // Today and this month are read from the clock when building, so
+    // rebuild in case the date changed while the app was in the background.
+    setState(() {});
     final dataSource = widget.dataSource;
     if (dataSource is CachedMoneyDataSource && dataSource.hasStaleData) {
       unawaited(_refresh());
@@ -450,12 +494,32 @@ class _DashboardScreenState extends State<DashboardScreen>
     _refreshAfterMutation('Investment return recorded');
   }
 
-  Future<void> _deleteInvestment(Investment investment) async {
+  Future<void> _deleteInvestment(
+    Investment investment,
+    DashboardSnapshot snapshot,
+  ) async {
+    // Deleting an investment deletes its transactions too: money put in goes
+    // back to the accounts it came from, and returns paid out disappear from
+    // them. Say by how much before it happens.
+    var invested = 0.0;
+    var returned = 0.0;
+    for (final transaction in snapshot.transactions) {
+      if (transaction.investmentId != investment.id) continue;
+      if (transaction.type == 'invest') invested += transaction.amount;
+      if (transaction.type == 'invest_return') returned += transaction.amount;
+    }
+    final change = invested - returned;
+    final amount = formatMoney(change.abs());
+    final effect = change.abs() < 0.005
+        ? "Account balances won't change."
+        : change > 0
+        ? 'Account balances will go up by $amount in total.'
+        : 'Account balances will go down by $amount in total.';
+    final name = investment.name;
     final confirmed = await showAppDestructiveConfirmation(
       context: context,
       title: 'Delete Investment?',
-      message:
-          'Delete this investment and all linked transactions? Account balances will be recalculated.',
+      message: 'This deletes $name and all of its transactions. $effect',
       confirmLabel: 'Delete Investment',
       icon: Icons.trending_down,
     );
@@ -476,7 +540,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _pickActivityDay() async {
-    final today = _dateOnly(DateTime.now());
+    final today = _dateOnly(_now());
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDay.isAfter(today) ? today : _selectedDay,
@@ -486,13 +550,13 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     if (!mounted || picked == null) return;
     setState(() {
-      _selectedDay = picked;
+      _selectDay(picked);
       _activityVisibleLimit = 100;
     });
   }
 
   Future<void> _pickActivityMonth() async {
-    final nowMonth = _monthOnly(DateTime.now());
+    final nowMonth = _monthOnly(_now());
     final picked = await showDatePicker(
       context: context,
       helpText: 'Pick a month',
@@ -505,32 +569,31 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     if (!mounted || picked == null) return;
     setState(() {
-      _selectedActivityMonth = DateTime(picked.year, picked.month);
-      _selectedMonth = DateTime(picked.year, picked.month);
+      _selectActivityMonth(picked);
       _activityVisibleLimit = 100;
     });
   }
 
   void _changeActivityDay(int days) {
-    final today = _dateOnly(DateTime.now());
-    final next = _dateOnly(_selectedDay.add(Duration(days: days)));
+    final today = _dateOnly(_now());
+    final day = _selectedDay;
+    final next = DateTime(day.year, day.month, day.day + days);
     if (next.isAfter(today)) return;
     setState(() {
-      _selectedDay = next;
+      _selectDay(next);
       _activityVisibleLimit = 100;
     });
   }
 
   void _changeActivityMonth(int months) {
-    final nowMonth = _monthOnly(DateTime.now());
+    final nowMonth = _monthOnly(_now());
     final next = DateTime(
       _selectedActivityMonth.year,
       _selectedActivityMonth.month + months,
     );
     if (next.isAfter(nowMonth)) return;
     setState(() {
-      _selectedActivityMonth = next;
-      _selectedMonth = next;
+      _selectActivityMonth(next);
       _activityVisibleLimit = 100;
     });
   }
@@ -658,11 +721,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                               key: const ValueKey('dashboard-scroll-view'),
                               keyboardDismissBehavior:
                                   ScrollViewKeyboardDismissBehavior.onDrag,
+                              // The bottom leaves room for the Quick actions
+                              // button (56 + its 16 margin), so it doesn't
+                              // cover the last row's amount and menu.
                               padding: EdgeInsets.fromLTRB(
                                 contentPadding,
                                 wide ? 24 : 16,
                                 contentPadding,
-                                wide ? 48 : 32,
+                                wide ? 112 : 96,
                               ),
                               children: [
                                 if (_updateInfo case final update?) ...[
@@ -727,26 +793,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 _MonthlyStatsPanel(
                                   snapshot: data,
                                   selectedMonth: _selectedMonth,
-                                  onPrevious: () {
-                                    setState(() {
-                                      _selectedMonth = DateTime(
-                                        _selectedMonth.year,
-                                        _selectedMonth.month - 1,
-                                      );
-                                    });
-                                  },
-                                  onNext: () {
-                                    final nowMonth = DateTime(
-                                      DateTime.now().year,
-                                      DateTime.now().month,
-                                    );
-                                    final next = DateTime(
-                                      _selectedMonth.year,
-                                      _selectedMonth.month + 1,
-                                    );
-                                    if (next.isAfter(nowMonth)) return;
-                                    setState(() => _selectedMonth = next);
-                                  },
+                                  onPrevious: () => _changeMonth(-1),
+                                  onNext: () => _changeMonth(1),
                                 ),
                                 SizedBox(height: wide ? 20 : 16),
                                 if (wide) ...[
@@ -794,7 +842,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             _changeActivityDay(1),
                                         onPickActivityDay: _pickActivityDay,
                                         onTodayActivity: () => setState(() {
-                                          _selectedDay = DateTime.now();
+                                          _pinnedDay = null;
                                           _activityVisibleLimit = 100;
                                         }),
                                         onPreviousActivityMonth: () =>
@@ -848,26 +896,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                                         onEditPerson: _showPersonEditSheet,
                                         onDeletePerson: _deletePerson,
                                         selectedBudgetMonth: _selectedMonth,
-                                        onPreviousBudgetMonth: () {
-                                          setState(() {
-                                            _selectedMonth = DateTime(
-                                              _selectedMonth.year,
-                                              _selectedMonth.month - 1,
-                                            );
-                                          });
-                                        },
-                                        onNextBudgetMonth: () {
-                                          final nowMonth = DateTime(
-                                            DateTime.now().year,
-                                            DateTime.now().month,
-                                          );
-                                          final next = DateTime(
-                                            _selectedMonth.year,
-                                            _selectedMonth.month + 1,
-                                          );
-                                          if (next.isAfter(nowMonth)) return;
-                                          setState(() => _selectedMonth = next);
-                                        },
+                                        onPreviousBudgetMonth: () =>
+                                            _changeMonth(-1),
+                                        onNextBudgetMonth: () =>
+                                            _changeMonth(1),
                                         onOpenBudget: () =>
                                             _showBudgetSheet(data),
                                         onNewInvestment: () =>
@@ -884,7 +916,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             investment: investment,
                                           );
                                         },
-                                        onDeleteInvestment: _deleteInvestment,
+                                        onDeleteInvestment: (investment) {
+                                          _deleteInvestment(investment, data);
+                                        },
                                       ),
                                     ),
                                   ),
@@ -1875,14 +1909,20 @@ class _MonthlyStatsPanel extends StatelessWidget {
           date.month == selectedMonth.month;
     }).toList();
 
+    // Balance adjustments aren't money earned or spent, so they're left out
+    // here. They still count in the opening balance below.
     final income = monthTransactions
-        .where((transaction) => transaction.type == 'income')
+        .where((transaction) => transaction.countsAsIncome)
         .fold<double>(0, (total, transaction) => total + transaction.amount);
     final expense = monthTransactions
-        .where((transaction) => transaction.type == 'expense')
+        .where((transaction) => transaction.countsAsExpense)
         .fold<double>(0, (total, transaction) => total + transaction.amount);
     final net = income - expense;
-    final savingsRate = income > 0 ? ((net / income) * 100).clamp(0, 100) : 0;
+    // Not capped at 0: spending more than came in shows as a negative rate
+    // in rose, where it used to read as a green 0%.
+    final savingsRate = income > 0 ? (net / income) * 100 : 0.0;
+    final overspent = net < 0;
+    final savingsColor = overspent ? AppTheme.neonRose : AppTheme.neonEmerald;
 
     // Cash carried forward from before this month: unlike income/expense
     // above, this includes loan and investment cash flows since it tracks
@@ -1981,6 +2021,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('monthly-stat-income'),
                     label: 'Income',
                     value: income,
                     color: AppTheme.neonEmerald,
@@ -1994,6 +2035,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('monthly-stat-expense'),
                     label: 'Expense',
                     value: expense,
                     color: AppTheme.neonRose,
@@ -2016,16 +2058,17 @@ class _MonthlyStatsPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Savings rate',
+                    overspent ? 'Savings rate (overspent)' : 'Savings rate',
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
                 Text(
-                  '${savingsRate.toStringAsFixed(0)}%',
+                  income > 0 ? '${savingsRate.round()}%' : '-',
+                  key: const ValueKey('monthly-savings-rate'),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: AppTheme.neonEmerald,
+                    color: savingsColor,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -2035,12 +2078,12 @@ class _MonthlyStatsPanel extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
-                value: savingsRate / 100,
+                value: _barValue(savingsRate / 100),
                 minHeight: 7,
                 backgroundColor: Theme.of(
                   context,
                 ).colorScheme.surfaceContainerHighest,
-                valueColor: const AlwaysStoppedAnimation(AppTheme.neonEmerald),
+                valueColor: AlwaysStoppedAnimation(savingsColor),
               ),
             ),
           ],
@@ -2052,6 +2095,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
 
 class _StatTile extends StatelessWidget {
   const _StatTile({
+    super.key,
     required this.label,
     required this.value,
     required this.color,
@@ -2492,32 +2536,43 @@ class _ActivityTab extends StatelessWidget {
     final hasAccountFilter = effectiveAccountFilter != 'all';
     final hasRefinement = hasSearchQuery || hasAccountFilter;
     const periodLabel = 'this period';
-    final periodTransactions = snapshot.transactions
-        .where(_matchesSelectedPeriod)
-        .toList();
-    final allFiltered = periodTransactions
-        .where(_matchesTypeFilter)
-        .where((transaction) {
-          return _matchesAccountFilter(transaction, effectiveAccountFilter);
-        })
-        .where(_matchesSearch)
-        .toList();
+    // The cash flow card always covers the selected day or month.
+    final periodFiltered = snapshot.transactions.where((transaction) {
+      return _matchesSelectedPeriod(transaction) &&
+          _matchesTypeFilter(transaction) &&
+          _matchesAccountFilter(transaction, effectiveAccountFilter);
+    }).toList();
+    // A search looks through all history, not just the selected day or
+    // month, so "when did I last pay the electricity bill?" works from the
+    // default Today view. Results are grouped by month.
+    final searchMatches = snapshot.transactions.where((transaction) {
+      return hasSearchQuery &&
+          _matchesTypeFilter(transaction) &&
+          _matchesAccountFilter(transaction, effectiveAccountFilter) &&
+          _matchesSearch(transaction);
+    }).toList();
+    final allFiltered = hasSearchQuery ? searchMatches : periodFiltered;
     final filtered = allFiltered.take(visibleLimit).toList();
     final hasMore = filtered.length < allFiltered.length;
-    final groups = _groupTransactions(filtered);
-    final moneyIn = allFiltered
-        .where((transaction) => transaction.type == 'income')
-        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
-    final moneyOut = allFiltered
-        .where((transaction) => transaction.type == 'expense')
-        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
-    final title = switch (mode) {
+    final groups = _groupTransactions(filtered, byMonth: hasSearchQuery);
+    // The Income/Expense chips still list balance adjustments (they move
+    // balances), but the totals leave them out: they aren't money earned or
+    // spent.
+    final moneyIn = _moneyIn(periodFiltered);
+    final moneyOut = _moneyOut(periodFiltered);
+    final periodTitle = switch (mode) {
       ActivityMode.daily =>
         _isSameDay(selectedDay, DateTime.now())
             ? "Today's Activity"
             : 'Activity on ${DateFormat('MMM d').format(selectedDay)}',
       ActivityMode.monthly => 'Activity in ${formatMonth(selectedMonth)}',
     };
+    final title = hasSearchQuery ? 'Search results' : periodTitle;
+    final emptyText = hasSearchQuery
+        ? 'Nothing in your history matches this search.'
+        : hasRefinement
+        ? 'No transaction matches the selected filters in $periodLabel.'
+        : 'Transactions matching $periodLabel will show here.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2564,6 +2619,7 @@ class _ActivityTab extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _ActivitySummaryCard(
+                        key: const ValueKey('activity-money-in'),
                         label: 'Money in',
                         value: '+${formatMoney(moneyIn)}',
                         color: AppTheme.neonEmerald,
@@ -2573,6 +2629,7 @@ class _ActivityTab extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _ActivitySummaryCard(
+                        key: const ValueKey('activity-money-out'),
                         label: 'Money out',
                         value: '-${formatMoney(moneyOut)}',
                         color: AppTheme.neonRose,
@@ -2690,13 +2747,37 @@ class _ActivityTab extends StatelessWidget {
               : '${allFiltered.length}',
         ),
         const SizedBox(height: 10),
+        if (hasSearchQuery && allFiltered.isNotEmpty) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _ActivitySummaryCard(
+                  key: const ValueKey('activity-search-money-in'),
+                  label: 'Matches in',
+                  value: '+${formatMoney(_moneyIn(searchMatches))}',
+                  color: AppTheme.neonEmerald,
+                  icon: Icons.south_west,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ActivitySummaryCard(
+                  key: const ValueKey('activity-search-money-out'),
+                  label: 'Matches out',
+                  value: '-${formatMoney(_moneyOut(searchMatches))}',
+                  color: AppTheme.neonRose,
+                  icon: Icons.north_east,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         if (allFiltered.isEmpty)
           _EmptyCard(
             icon: Icons.receipt_long_outlined,
             title: 'No activity found',
-            subtitle: hasRefinement
-                ? 'No transaction matches the selected filters in $periodLabel.'
-                : 'Transactions matching $periodLabel will show here.',
+            subtitle: emptyText,
           )
         else
           ...groups.map(
@@ -2848,9 +2929,22 @@ class _ActivityTab extends StatelessWidget {
     return '';
   }
 
+  static double _moneyIn(List<TransactionRecord> transactions) {
+    return transactions
+        .where((transaction) => transaction.countsAsIncome)
+        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
+  }
+
+  static double _moneyOut(List<TransactionRecord> transactions) {
+    return transactions
+        .where((transaction) => transaction.countsAsExpense)
+        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
+  }
+
   List<_TransactionGroup> _groupTransactions(
-    List<TransactionRecord> transactions,
-  ) {
+    List<TransactionRecord> transactions, {
+    bool byMonth = false,
+  }) {
     final sorted = [...transactions]
       ..sort(
         (a, b) =>
@@ -2859,7 +2953,8 @@ class _ActivityTab extends StatelessWidget {
     final byDay = <int, List<TransactionRecord>>{};
 
     for (final transaction in sorted) {
-      final day = _dateOnly(_localDate(transaction.displayDate));
+      final date = _localDate(transaction.displayDate);
+      final day = byMonth ? _monthOnly(date) : _dateOnly(date);
       byDay.putIfAbsent(day.millisecondsSinceEpoch, () => []).add(transaction);
     }
 
@@ -2869,6 +2964,7 @@ class _ActivityTab extends StatelessWidget {
               (entry) => _TransactionGroup(
                 date: DateTime.fromMillisecondsSinceEpoch(entry.key),
                 items: entry.value,
+                byMonth: byMonth,
               ),
             )
             .toList()
@@ -3054,8 +3150,8 @@ class _ActivitySearchField extends StatelessWidget {
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        labelText: 'Search Activity',
-        hintText: 'Category, note, account, person',
+        labelText: 'Search all history',
+        hintText: 'Note, category, account, person',
         prefixIcon: const Icon(Icons.search),
         suffixIcon: hasQuery
             ? IconButton(
@@ -3108,6 +3204,7 @@ class _ActivityAccountFilter extends StatelessWidget {
 
 class _ActivitySummaryCard extends StatelessWidget {
   const _ActivitySummaryCard({
+    super.key,
     required this.label,
     required this.value,
     required this.color,
@@ -3168,8 +3265,13 @@ class _ActivityGroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = _activityGroupTitle(group.date);
-    final dateLabel = DateFormat('MMM d, yyyy').format(group.date);
+    final count = group.items.length;
+    final title = group.byMonth
+        ? formatMonth(group.date)
+        : _activityGroupTitle(group.date);
+    final dateLabel = group.byMonth
+        ? '$count match${count == 1 ? '' : 'es'}'
+        : DateFormat('MMM d, yyyy').format(group.date);
 
     return Row(
       children: [
@@ -3219,10 +3321,18 @@ class _ActivityGroupHeader extends StatelessWidget {
 }
 
 class _TransactionGroup {
-  const _TransactionGroup({required this.date, required this.items});
+  const _TransactionGroup({
+    required this.date,
+    required this.items,
+    this.byMonth = false,
+  });
 
+  /// The day, or the first of the month when [byMonth] is set.
   final DateTime date;
   final List<TransactionRecord> items;
+
+  /// Search results are grouped by month rather than by day.
+  final bool byMonth;
 }
 
 class _FilterChipButton extends StatelessWidget {
@@ -4149,6 +4259,11 @@ class _BudgetTotalCard extends StatelessWidget {
         : totals.remaining >= 0
         ? 'Remaining ${formatMoney(totals.remaining)}'
         : 'Over ${formatMoney(totals.remaining.abs())}';
+    final hasBudget = totals.totalBudget > 0;
+    final budgeted = formatMoney(totals.budgetedSpent);
+    final spent = hasBudget
+        ? 'Spent $budgeted of ${formatMoney(totals.totalBudget)}'
+        : 'Spent ${formatMoney(totals.totalSpent)}';
 
     return Card(
       elevation: 10,
@@ -4169,7 +4284,8 @@ class _BudgetTotalCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  totals.totalBudget > 0 ? '$percentLabel%' : '-',
+                  hasBudget ? '$percentLabel%' : '-',
+                  key: const ValueKey('budget-total-percent'),
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     color: color,
                     fontWeight: FontWeight.w900,
@@ -4182,7 +4298,7 @@ class _BudgetTotalCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 minHeight: 9,
-                value: totals.totalBudget > 0 ? totals.percent : 0,
+                value: hasBudget ? _barValue(totals.percent) : 0,
                 backgroundColor: color.withValues(alpha: 0.12),
                 valueColor: AlwaysStoppedAnimation(color),
               ),
@@ -4192,7 +4308,7 @@ class _BudgetTotalCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Spent ${formatMoney(totals.totalSpent)}',
+                    spent,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -4209,6 +4325,17 @@ class _BudgetTotalCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (hasBudget && totals.unbudgetedSpent > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Outside budgets: ${formatMoney(totals.unbudgetedSpent)}',
+                key: const ValueKey('budget-unbudgeted-spending'),
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -4291,7 +4418,7 @@ class _BudgetRowTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 minHeight: 8,
-                value: row.budget > 0 ? row.percent : 0,
+                value: row.budget > 0 ? _barValue(row.percent) : 0,
                 backgroundColor: color.withValues(alpha: 0.12),
                 valueColor: AlwaysStoppedAnimation(color),
               ),
@@ -4331,35 +4458,59 @@ class _BudgetRowData {
   final double percent;
 }
 
+/// Total Progress compares spending in budgeted categories with the budget
+/// total. Spending in categories without a budget used to count against it
+/// too, so ৳15,000 of rent with no budget made Food and Transport look
+/// over budget; it's now shown on its own line.
 class _BudgetTotals {
   const _BudgetTotals({
     required this.totalBudget,
-    required this.totalSpent,
-    required this.remaining,
-    required this.percent,
+    required this.budgetedSpent,
+    required this.unbudgetedSpent,
   });
 
   final double totalBudget;
-  final double totalSpent;
-  final double remaining;
-  final double percent;
+
+  /// Spent in categories that have a budget.
+  final double budgetedSpent;
+
+  /// Spent in categories without a budget.
+  final double unbudgetedSpent;
+
+  /// Every expense in the month, budgeted or not.
+  double get totalSpent => budgetedSpent + unbudgetedSpent;
+
+  double get remaining => totalBudget - budgetedSpent;
+
+  /// Not capped: 2.5 means 250% of the budget.
+  double get percent => totalBudget > 0 ? budgetedSpent / totalBudget : 0;
 
   factory _BudgetTotals.fromRows(List<_BudgetRowData> rows) {
-    final totalBudget = rows.fold<double>(
-      0,
-      (total, row) => total + row.budget,
-    );
-    final totalSpent = rows.fold<double>(0, (total, row) => total + row.spent);
-    final rawPercent = totalBudget > 0 ? totalSpent / totalBudget : 0.0;
-    final percent = rawPercent > 1 ? 1.0 : rawPercent;
+    var totalBudget = 0.0;
+    var budgetedSpent = 0.0;
+    var unbudgetedSpent = 0.0;
+    for (final row in rows) {
+      if (row.budget > 0) {
+        totalBudget += row.budget;
+        budgetedSpent += row.spent;
+      } else {
+        unbudgetedSpent += row.spent;
+      }
+    }
 
     return _BudgetTotals(
       totalBudget: totalBudget,
-      totalSpent: totalSpent,
-      remaining: totalBudget - totalSpent,
-      percent: percent,
+      budgetedSpent: budgetedSpent,
+      unbudgetedSpent: unbudgetedSpent,
     );
   }
+}
+
+/// A progress bar can't fill past full, so only the bar is capped; labels
+/// print the real percentage (an overspent budget reads 250%, not 100%).
+double _barValue(double fraction) {
+  if (fraction <= 0) return 0;
+  return fraction > 1 ? 1.0 : fraction;
 }
 
 List<_BudgetRowData> _budgetRowsForMonth(
@@ -4377,7 +4528,8 @@ List<_BudgetRowData> _budgetRowsForMonth(
 
   final spentByCategory = <String, double>{};
   for (final transaction in snapshot.transactions) {
-    if (transaction.type != 'expense') continue;
+    // A balance adjustment isn't spending, so it never shows as a budget row.
+    if (!transaction.countsAsExpense) continue;
     if (!_isSameMonth(transaction.displayDate, month)) continue;
 
     final category = (transaction.category ?? '').trim().isEmpty
@@ -4395,8 +4547,8 @@ List<_BudgetRowData> _budgetRowsForMonth(
   return categories.map((category) {
     final budget = budgetByCategory[category] ?? 0;
     final spent = spentByCategory[category] ?? 0;
-    final rawPercent = budget > 0 ? spent / budget : 0.0;
-    final percent = rawPercent > 1 ? 1.0 : rawPercent;
+    // Not capped, so an overspent category reads 250% rather than 100%.
+    final percent = budget > 0 ? spent / budget : 0.0;
 
     return _BudgetRowData(
       category: category,
@@ -4426,7 +4578,7 @@ class _InvestmentsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cards = _investmentCards(snapshot);
-    final summary = _InvestmentPortfolioSummary.fromSnapshot(snapshot);
+    final summary = _InvestmentPortfolioSummary.fromCards(cards);
 
     if (snapshot.investments.isEmpty) {
       return _EmptyInvestmentState(onNewInvestment: onNewInvestment);
@@ -4501,11 +4653,27 @@ class _InvestmentSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final profit = summary.netProfitLoss >= 0;
-    final hasInvestments = summary.totalInvested > 0;
-    final color = hasInvestments
+    // Profit or loss only exists once an investment is closed. Until then
+    // the headline is the money still invested, never a loss.
+    final realized = summary.closedCount > 0;
+    final profit = summary.realizedProfitLoss >= 0;
+    final color = realized
         ? (profit ? AppTheme.neonEmerald : AppTheme.neonRose)
         : AppTheme.neonCyan;
+    final plural = summary.closedCount == 1 ? '' : 's';
+    final closed = '${summary.closedCount} closed investment$plural';
+    final stillInvested = formatMoney(summary.stillInvested);
+    final note = !realized
+        ? 'Profit or loss shows once an investment is closed.'
+        : summary.activeCount > 0
+        ? 'From $closed. $stillInvested is still invested.'
+        : 'From $closed.';
+    final realizedAmount = formatMoney(summary.realizedProfitLoss.abs());
+    final headline = realized
+        ? '${profit ? '+' : '-'}$realizedAmount'
+        : stillInvested;
+    final roiValue = summary.realizedRoi.toStringAsFixed(1);
+    final roiLabel = '${profit ? '+' : ''}$roiValue% ROI';
 
     return Card(
       key: const ValueKey('investment-summary-card'),
@@ -4533,7 +4701,7 @@ class _InvestmentSummaryCard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              'NET PROFIT / LOSS',
+              realized ? 'REALIZED PROFIT / LOSS' : 'STILL INVESTED',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 letterSpacing: 0.6,
@@ -4549,15 +4717,14 @@ class _InvestmentSummaryCard extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      hasInvestments
-                          ? '${profit ? '+' : '-'}${formatMoney(summary.netProfitLoss.abs())}'
-                          : formatMoney(0),
+                      headline,
+                      key: const ValueKey('investment-summary-headline'),
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(color: color, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ),
-                if (hasInvestments) ...[
+                if (realized && summary.realizedInvested > 0) ...[
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -4569,7 +4736,7 @@ class _InvestmentSummaryCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      '${profit ? '+' : ''}${summary.roi.toStringAsFixed(1)}% ROI',
+                      roiLabel,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: color,
                         fontWeight: FontWeight.w900,
@@ -4578,6 +4745,13 @@ class _InvestmentSummaryCard extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              note,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 14),
             Row(
@@ -4666,13 +4840,38 @@ class _InvestmentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = card.investment.status == 'active';
+    final active = card.active;
     final profit = card.profitLoss >= 0;
     final accent = active
         ? AppTheme.neonCyan
         : profit
         ? AppTheme.neonEmerald
         : AppTheme.neonRose;
+    // An active investment's money is still invested, not lost, so it shows
+    // what's still in and what has come back instead of a profit or loss.
+    final thirdLabel = active ? 'Still invested' : 'P/L';
+    final thirdValue = active
+        ? formatMoney(card.stillInvested)
+        : '${profit ? '+' : '-'}${formatMoney(card.profitLoss.abs())}';
+    final thirdColor = active
+        ? AppTheme.neonViolet
+        : profit
+        ? AppTheme.neonEmerald
+        : AppTheme.neonRose;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final String footnote;
+    final Color footnoteColor;
+    if (card.totalInvested <= 0) {
+      footnote = 'No funds yet';
+      footnoteColor = muted;
+    } else if (active) {
+      final returned = (card.totalReturns / card.totalInvested) * 100;
+      footnote = '${returned.toStringAsFixed(1)}% returned so far';
+      footnoteColor = muted;
+    } else {
+      footnote = '${profit ? '+' : ''}${card.roi.toStringAsFixed(1)}% ROI';
+      footnoteColor = profit ? AppTheme.neonEmerald : AppTheme.neonRose;
+    }
 
     return Card(
       elevation: 10,
@@ -4782,10 +4981,9 @@ class _InvestmentTile extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _MiniInvestmentValue(
-                    label: 'P/L',
-                    value:
-                        '${profit ? '+' : '-'}${formatMoney(card.profitLoss.abs())}',
-                    color: profit ? AppTheme.neonEmerald : AppTheme.neonRose,
+                    label: thirdLabel,
+                    value: thirdValue,
+                    color: thirdColor,
                   ),
                 ),
               ],
@@ -4794,11 +4992,9 @@ class _InvestmentTile extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: Text(
-                card.totalInvested > 0
-                    ? '${profit ? '+' : ''}${card.roi.toStringAsFixed(1)}% ROI'
-                    : 'No funds yet',
+                footnote,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: profit ? AppTheme.neonEmerald : AppTheme.neonRose,
+                  color: footnoteColor,
                   fontWeight: FontWeight.w900,
                 ),
               ),
@@ -4915,38 +5111,69 @@ class _MiniInvestmentValue extends StatelessWidget {
   }
 }
 
+/// The Investments tab's headline figures. Money in an active investment is
+/// still invested, not lost (there's no current value to compare with), so
+/// profit/loss and ROI come from closed investments only.
 class _InvestmentPortfolioSummary {
   const _InvestmentPortfolioSummary({
     required this.activeCount,
+    required this.closedCount,
     required this.totalInvested,
     required this.totalReturns,
-    required this.netProfitLoss,
-    required this.roi,
+    required this.stillInvested,
+    required this.realizedInvested,
+    required this.realizedProfitLoss,
+    required this.realizedRoi,
   });
 
   final int activeCount;
+  final int closedCount;
   final double totalInvested;
   final double totalReturns;
-  final double netProfitLoss;
-  final double roi;
 
-  factory _InvestmentPortfolioSummary.fromSnapshot(DashboardSnapshot snapshot) {
-    final totalInvested = snapshot.transactions
-        .where((transaction) => transaction.type == 'invest')
-        .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final totalReturns = snapshot.transactions
-        .where((transaction) => transaction.type == 'invest_return')
-        .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final netProfitLoss = totalReturns - totalInvested;
+  /// Put into active investments and not back yet.
+  final double stillInvested;
+
+  /// Put into the closed investments.
+  final double realizedInvested;
+
+  /// Returned minus invested, over the closed investments.
+  final double realizedProfitLoss;
+  final double realizedRoi;
+
+  factory _InvestmentPortfolioSummary.fromCards(
+    List<_InvestmentCardData> cards,
+  ) {
+    var activeCount = 0;
+    var closedCount = 0;
+    var totalInvested = 0.0;
+    var totalReturns = 0.0;
+    var stillInvested = 0.0;
+    var closedInvested = 0.0;
+    var closedReturns = 0.0;
+    for (final card in cards) {
+      totalInvested += card.totalInvested;
+      totalReturns += card.totalReturns;
+      if (card.active) {
+        activeCount++;
+        stillInvested += card.stillInvested;
+      } else {
+        closedCount++;
+        closedInvested += card.totalInvested;
+        closedReturns += card.totalReturns;
+      }
+    }
+    final realized = closedReturns - closedInvested;
 
     return _InvestmentPortfolioSummary(
-      activeCount: snapshot.investments
-          .where((investment) => investment.status == 'active')
-          .length,
+      activeCount: activeCount,
+      closedCount: closedCount,
       totalInvested: totalInvested,
       totalReturns: totalReturns,
-      netProfitLoss: netProfitLoss,
-      roi: totalInvested > 0 ? (netProfitLoss / totalInvested) * 100 : 0,
+      stillInvested: stillInvested,
+      realizedInvested: closedInvested,
+      realizedProfitLoss: realized,
+      realizedRoi: closedInvested > 0 ? (realized / closedInvested) * 100 : 0,
     );
   }
 }
@@ -4956,15 +5183,29 @@ class _InvestmentCardData {
     required this.investment,
     required this.totalInvested,
     required this.totalReturns,
-    required this.profitLoss,
-    required this.roi,
   });
 
   final Investment investment;
   final double totalInvested;
   final double totalReturns;
-  final double profitLoss;
-  final double roi;
+
+  bool get active => investment.status == 'active';
+
+  /// Put in and not back yet. For an active investment this is money still
+  /// invested, not a loss.
+  double get stillInvested {
+    final left = totalInvested - totalReturns;
+    return left > 0 ? left : 0;
+  }
+
+  /// Returned minus invested. Only a real profit or loss once the
+  /// investment is closed.
+  double get profitLoss => totalReturns - totalInvested;
+
+  double get roi {
+    if (totalInvested <= 0) return 0;
+    return (profitLoss / totalInvested) * 100;
+  }
 }
 
 List<_InvestmentCardData> _investmentCards(DashboardSnapshot snapshot) {
@@ -4978,14 +5219,11 @@ List<_InvestmentCardData> _investmentCards(DashboardSnapshot snapshot) {
     final totalReturns = transactions
         .where((transaction) => transaction.type == 'invest_return')
         .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final profitLoss = totalReturns - totalInvested;
 
     return _InvestmentCardData(
       investment: investment,
       totalInvested: totalInvested,
       totalReturns: totalReturns,
-      profitLoss: profitLoss,
-      roi: totalInvested > 0 ? (profitLoss / totalInvested) * 100 : 0,
     );
   }).toList();
 
@@ -5263,6 +5501,7 @@ class _SwipeActionBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final leftAligned = alignment == Alignment.centerLeft;
+    final foreground = _readableOn(color);
     return Container(
       alignment: alignment,
       color: color,
@@ -5276,19 +5515,19 @@ class _SwipeActionBackground extends StatelessWidget {
             Text(
               label,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Colors.white,
+                color: foreground,
                 fontWeight: FontWeight.w900,
               ),
             ),
             const SizedBox(width: 8),
           ],
-          Icon(icon, color: Colors.white, size: 20),
+          Icon(icon, color: foreground, size: 20),
           if (leftAligned) ...[
             const SizedBox(width: 8),
             Text(
               label,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Colors.white,
+                color: foreground,
                 fontWeight: FontWeight.w900,
               ),
             ),
@@ -5297,6 +5536,17 @@ class _SwipeActionBackground extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Dark ink or white, whichever contrasts more with [fill]. White on the
+/// neon fills was 1.6:1 on cyan and 2.9:1 on rose; the dark ink the filled
+/// buttons already use is above 4.5:1 on both.
+Color _readableOn(Color fill) {
+  const ink = Color(0xFF04231A);
+  final fillLuminance = fill.computeLuminance();
+  final inkContrast = (fillLuminance + 0.05) / (ink.computeLuminance() + 0.05);
+  final whiteContrast = 1.05 / (fillLuminance + 0.05);
+  return inkContrast >= whiteContrast ? ink : Colors.white;
 }
 
 class _TransactionActionsMenu extends StatelessWidget {
