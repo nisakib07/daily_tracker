@@ -41,6 +41,7 @@ class DashboardScreen extends StatefulWidget {
     this.dataSource,
     this.updateChecker,
     this.signOut,
+    this.clock,
   });
 
   final User user;
@@ -52,6 +53,10 @@ class DashboardScreen extends StatefulWidget {
 
   /// Defaults to signing out of Supabase.
   final Future<void> Function()? signOut;
+
+  /// Defaults to [DateTime.now]. Tests pass their own clock to cross
+  /// midnight without waiting for it.
+  final DateTime Function()? clock;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -72,13 +77,49 @@ class _DashboardScreenState extends State<DashboardScreen>
   String _activityAccountFilter = 'all';
   String _activitySearchQuery = '';
   int _activityVisibleLimit = 100;
-  DateTime _selectedDay = DateTime.now();
-  DateTime _selectedActivityMonth = DateTime(
-    DateTime.now().year,
-    DateTime.now().month,
-  );
-  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  // Null means "follow the clock": today, or this month. They're only set
+  // when someone picks another day or month, so an app left open past
+  // midnight or month end moves on with the date instead of staying on
+  // yesterday.
+  DateTime? _pinnedDay;
+  DateTime? _pinnedActivityMonth;
+  DateTime? _pinnedMonth;
   AppUpdateInfo? _updateInfo;
+
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
+
+  DateTime get _selectedDay => _pinnedDay ?? _dateOnly(_now());
+
+  DateTime get _selectedActivityMonth =>
+      _pinnedActivityMonth ?? _monthOnly(_now());
+
+  DateTime get _selectedMonth => _pinnedMonth ?? _monthOnly(_now());
+
+  /// Pins [day], or follows the clock again when it's today.
+  void _selectDay(DateTime day) {
+    final date = _dateOnly(day);
+    _pinnedDay = _isSameDay(date, _now()) ? null : date;
+  }
+
+  /// Pins [month] for the Monthly snapshot and Budget, or follows the clock
+  /// again when it's this month.
+  void _selectMonth(DateTime month) {
+    final first = _monthOnly(month);
+    _pinnedMonth = _isSameMonth(first, _now()) ? null : first;
+  }
+
+  /// Moves the Activity month, and the Monthly snapshot and Budget with it.
+  void _selectActivityMonth(DateTime month) {
+    final first = _monthOnly(month);
+    _pinnedActivityMonth = _isSameMonth(first, _now()) ? null : first;
+    _selectMonth(first);
+  }
+
+  void _changeMonth(int months) {
+    final next = DateTime(_selectedMonth.year, _selectedMonth.month + months);
+    if (next.isAfter(_monthOnly(_now()))) return;
+    setState(() => _selectMonth(next));
+  }
 
   MoneyDataSource get _dataSource =>
       widget.dataSource ?? MoneyRepository(Supabase.instance.client);
@@ -132,6 +173,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // Today and this month are read from the clock when building, so
+    // rebuild in case the date changed while the app was in the background.
+    setState(() {});
     final dataSource = widget.dataSource;
     if (dataSource is CachedMoneyDataSource && dataSource.hasStaleData) {
       unawaited(_refresh());
@@ -476,7 +520,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _pickActivityDay() async {
-    final today = _dateOnly(DateTime.now());
+    final today = _dateOnly(_now());
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDay.isAfter(today) ? today : _selectedDay,
@@ -486,13 +530,13 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     if (!mounted || picked == null) return;
     setState(() {
-      _selectedDay = picked;
+      _selectDay(picked);
       _activityVisibleLimit = 100;
     });
   }
 
   Future<void> _pickActivityMonth() async {
-    final nowMonth = _monthOnly(DateTime.now());
+    final nowMonth = _monthOnly(_now());
     final picked = await showDatePicker(
       context: context,
       helpText: 'Pick a month',
@@ -505,32 +549,31 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     if (!mounted || picked == null) return;
     setState(() {
-      _selectedActivityMonth = DateTime(picked.year, picked.month);
-      _selectedMonth = DateTime(picked.year, picked.month);
+      _selectActivityMonth(picked);
       _activityVisibleLimit = 100;
     });
   }
 
   void _changeActivityDay(int days) {
-    final today = _dateOnly(DateTime.now());
-    final next = _dateOnly(_selectedDay.add(Duration(days: days)));
+    final today = _dateOnly(_now());
+    final day = _selectedDay;
+    final next = DateTime(day.year, day.month, day.day + days);
     if (next.isAfter(today)) return;
     setState(() {
-      _selectedDay = next;
+      _selectDay(next);
       _activityVisibleLimit = 100;
     });
   }
 
   void _changeActivityMonth(int months) {
-    final nowMonth = _monthOnly(DateTime.now());
+    final nowMonth = _monthOnly(_now());
     final next = DateTime(
       _selectedActivityMonth.year,
       _selectedActivityMonth.month + months,
     );
     if (next.isAfter(nowMonth)) return;
     setState(() {
-      _selectedActivityMonth = next;
-      _selectedMonth = next;
+      _selectActivityMonth(next);
       _activityVisibleLimit = 100;
     });
   }
@@ -727,26 +770,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 _MonthlyStatsPanel(
                                   snapshot: data,
                                   selectedMonth: _selectedMonth,
-                                  onPrevious: () {
-                                    setState(() {
-                                      _selectedMonth = DateTime(
-                                        _selectedMonth.year,
-                                        _selectedMonth.month - 1,
-                                      );
-                                    });
-                                  },
-                                  onNext: () {
-                                    final nowMonth = DateTime(
-                                      DateTime.now().year,
-                                      DateTime.now().month,
-                                    );
-                                    final next = DateTime(
-                                      _selectedMonth.year,
-                                      _selectedMonth.month + 1,
-                                    );
-                                    if (next.isAfter(nowMonth)) return;
-                                    setState(() => _selectedMonth = next);
-                                  },
+                                  onPrevious: () => _changeMonth(-1),
+                                  onNext: () => _changeMonth(1),
                                 ),
                                 SizedBox(height: wide ? 20 : 16),
                                 if (wide) ...[
@@ -794,7 +819,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             _changeActivityDay(1),
                                         onPickActivityDay: _pickActivityDay,
                                         onTodayActivity: () => setState(() {
-                                          _selectedDay = DateTime.now();
+                                          _pinnedDay = null;
                                           _activityVisibleLimit = 100;
                                         }),
                                         onPreviousActivityMonth: () =>
@@ -848,26 +873,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                                         onEditPerson: _showPersonEditSheet,
                                         onDeletePerson: _deletePerson,
                                         selectedBudgetMonth: _selectedMonth,
-                                        onPreviousBudgetMonth: () {
-                                          setState(() {
-                                            _selectedMonth = DateTime(
-                                              _selectedMonth.year,
-                                              _selectedMonth.month - 1,
-                                            );
-                                          });
-                                        },
-                                        onNextBudgetMonth: () {
-                                          final nowMonth = DateTime(
-                                            DateTime.now().year,
-                                            DateTime.now().month,
-                                          );
-                                          final next = DateTime(
-                                            _selectedMonth.year,
-                                            _selectedMonth.month + 1,
-                                          );
-                                          if (next.isAfter(nowMonth)) return;
-                                          setState(() => _selectedMonth = next);
-                                        },
+                                        onPreviousBudgetMonth: () =>
+                                            _changeMonth(-1),
+                                        onNextBudgetMonth: () =>
+                                            _changeMonth(1),
                                         onOpenBudget: () =>
                                             _showBudgetSheet(data),
                                         onNewInvestment: () =>
