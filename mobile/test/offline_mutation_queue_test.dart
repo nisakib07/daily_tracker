@@ -336,7 +336,7 @@ class _FlakyStore implements DashboardCacheStore {
       failWrites--;
       throw StateError('key unavailable');
     }
-    return _inner.write(key, value);
+    await _inner.write(key, value);
   }
 
   @override
