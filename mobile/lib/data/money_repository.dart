@@ -198,17 +198,18 @@ class DashboardSnapshot {
   // early hours of the 1st landed in the previous month and the header
   // disagreed with the Monthly snapshot panel. Every transaction is loaded
   // anyway. The summary's account balances don't depend on time zone and
-  // are still used.
-  double get monthIncome => _monthlyTotal('income');
+  // are still used. Balance adjustments aren't income or spending, so
+  // they're left out (they still count in account balances).
+  double get monthIncome => _monthlyTotal((item) => item.countsAsIncome);
 
-  double get monthExpense => _monthlyTotal('expense');
+  double get monthExpense => _monthlyTotal((item) => item.countsAsExpense);
 
-  double _monthlyTotal(String type) {
+  double _monthlyTotal(bool Function(TransactionRecord item) counts) {
     final now = DateTime.now();
     return transactions
         .where((transaction) {
           final date = transaction.displayDate;
-          return transaction.type == type &&
+          return counts(transaction) &&
               date.year == now.year &&
               date.month == now.month;
         })

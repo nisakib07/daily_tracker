@@ -22,8 +22,9 @@ void main() {
     expect(formatMoney(-0.001), '৳0');
   });
 
-  test('negative amounts keep their sign', () {
-    expect(formatMoney(-839), '৳-839');
-    expect(formatMoney(-18.5), '৳-18.50');
+  test('negative amounts put the sign before the Taka sign', () {
+    expect(formatMoney(-839), '-৳839');
+    expect(formatMoney(-18.5), '-৳18.50');
+    expect(formatMoney(-1234567.5), '-৳1,234,567.50');
   });
 }

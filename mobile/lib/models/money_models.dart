@@ -164,6 +164,22 @@ class TransactionRecord {
     return const {'expense', 'lend', 'repay', 'invest'}.contains(type);
   }
 
+  /// Category of the income/expense rows that correct an account's balance
+  /// (the account form's adjustment, and how starting balances are
+  /// entered).
+  static const balanceAdjustmentCategory = 'Balance Adjustment';
+
+  /// A correction to an account's balance. It changes the balance like any
+  /// other transaction, but it isn't money earned or spent, so it's left
+  /// out of Money in/out, budgets and analytics.
+  bool get isBalanceAdjustment => category == balanceAdjustmentCategory;
+
+  /// Real income: what Money in, analytics and the health score count.
+  bool get countsAsIncome => type == 'income' && !isBalanceAdjustment;
+
+  /// Real spending: what Money out, budgets and analytics count.
+  bool get countsAsExpense => type == 'expense' && !isBalanceAdjustment;
+
   factory TransactionRecord.fromJson(Map<String, dynamic> json) {
     final occurredAt = _dateTime(json['occurred_at']);
     return TransactionRecord(
