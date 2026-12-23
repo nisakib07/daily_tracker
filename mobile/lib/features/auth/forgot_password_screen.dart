@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/error_messages.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_form_page.dart';
 import '../../shared/widgets/app_state_widgets.dart';
@@ -159,6 +160,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     try {
       await action();
       return true;
+    } on AuthRetryableFetchException catch (error) {
+      // A network failure, which is also an AuthException: its message is
+      // the raw exception text.
+      if (mounted) setState(() => _error = friendlyErrorMessage(error));
+      return false;
     } on AuthException catch (error) {
       if (mounted) setState(() => _error = _describe(error));
       return false;

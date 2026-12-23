@@ -47,10 +47,16 @@ class ConfirmEmailScreen extends StatefulWidget {
     super.key,
     required this.email,
     this.auth = const SupabaseEmailConfirmationAuth(),
+    this.codeJustSent = true,
   });
 
   final String email;
   final EmailConfirmationAuth auth;
+
+  /// Whether a code was emailed just now, as right after signing up. Then
+  /// resending waits a minute. Opened from signing in, where the code may
+  /// be old or lost, a new one can be sent straight away.
+  final bool codeJustSent;
 
   @override
   State<ConfirmEmailScreen> createState() => _ConfirmEmailScreenState();
@@ -71,7 +77,11 @@ class _ConfirmEmailScreenState extends State<ConfirmEmailScreen> {
   @override
   void initState() {
     super.initState();
-    _startResendCooldown();
+    if (widget.codeJustSent) {
+      _startResendCooldown();
+    } else {
+      _resendSecondsLeft = 0;
+    }
   }
 
   @override
@@ -124,6 +134,11 @@ class _ConfirmEmailScreenState extends State<ConfirmEmailScreen> {
     try {
       await action();
       return true;
+    } on AuthRetryableFetchException catch (error) {
+      // A network failure, which is also an AuthException: its message is
+      // the raw exception text.
+      if (mounted) setState(() => _error = friendlyErrorMessage(error));
+      return false;
     } on AuthException catch (error) {
       if (mounted) {
         setState(
