@@ -1884,7 +1884,11 @@ class _MonthlyStatsPanel extends StatelessWidget {
         .where((transaction) => transaction.countsAsExpense)
         .fold<double>(0, (total, transaction) => total + transaction.amount);
     final net = income - expense;
-    final savingsRate = income > 0 ? ((net / income) * 100).clamp(0, 100) : 0;
+    // Not capped at 0: spending more than came in shows as a negative rate
+    // in rose, where it used to read as a green 0%.
+    final savingsRate = income > 0 ? (net / income) * 100 : 0.0;
+    final overspent = net < 0;
+    final savingsColor = overspent ? AppTheme.neonRose : AppTheme.neonEmerald;
 
     // Cash carried forward from before this month: unlike income/expense
     // above, this includes loan and investment cash flows since it tracks
@@ -2020,16 +2024,17 @@ class _MonthlyStatsPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Savings rate',
+                    overspent ? 'Savings rate (overspent)' : 'Savings rate',
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
                 Text(
-                  '${savingsRate.toStringAsFixed(0)}%',
+                  income > 0 ? '${savingsRate.round()}%' : '-',
+                  key: const ValueKey('monthly-savings-rate'),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: AppTheme.neonEmerald,
+                    color: savingsColor,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -2039,12 +2044,12 @@ class _MonthlyStatsPanel extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
-                value: savingsRate / 100,
+                value: _barValue(savingsRate / 100),
                 minHeight: 7,
                 backgroundColor: Theme.of(
                   context,
                 ).colorScheme.surfaceContainerHighest,
-                valueColor: const AlwaysStoppedAnimation(AppTheme.neonEmerald),
+                valueColor: AlwaysStoppedAnimation(savingsColor),
               ),
             ),
           ],
@@ -4160,6 +4165,11 @@ class _BudgetTotalCard extends StatelessWidget {
         : totals.remaining >= 0
         ? 'Remaining ${formatMoney(totals.remaining)}'
         : 'Over ${formatMoney(totals.remaining.abs())}';
+    final hasBudget = totals.totalBudget > 0;
+    final budgeted = formatMoney(totals.budgetedSpent);
+    final spent = hasBudget
+        ? 'Spent $budgeted of ${formatMoney(totals.totalBudget)}'
+        : 'Spent ${formatMoney(totals.totalSpent)}';
 
     return Card(
       elevation: 10,
@@ -4180,7 +4190,8 @@ class _BudgetTotalCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  totals.totalBudget > 0 ? '$percentLabel%' : '-',
+                  hasBudget ? '$percentLabel%' : '-',
+                  key: const ValueKey('budget-total-percent'),
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     color: color,
                     fontWeight: FontWeight.w900,
@@ -4193,7 +4204,7 @@ class _BudgetTotalCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 minHeight: 9,
-                value: totals.totalBudget > 0 ? totals.percent : 0,
+                value: hasBudget ? _barValue(totals.percent) : 0,
                 backgroundColor: color.withValues(alpha: 0.12),
                 valueColor: AlwaysStoppedAnimation(color),
               ),
@@ -4203,7 +4214,7 @@ class _BudgetTotalCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Spent ${formatMoney(totals.totalSpent)}',
+                    spent,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -4220,6 +4231,17 @@ class _BudgetTotalCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (hasBudget && totals.unbudgetedSpent > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Outside budgets: ${formatMoney(totals.unbudgetedSpent)}',
+                key: const ValueKey('budget-unbudgeted-spending'),
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -4302,7 +4324,7 @@ class _BudgetRowTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 minHeight: 8,
-                value: row.budget > 0 ? row.percent : 0,
+                value: row.budget > 0 ? _barValue(row.percent) : 0,
                 backgroundColor: color.withValues(alpha: 0.12),
                 valueColor: AlwaysStoppedAnimation(color),
               ),
@@ -4342,35 +4364,59 @@ class _BudgetRowData {
   final double percent;
 }
 
+/// Total Progress compares spending in budgeted categories with the budget
+/// total. Spending in categories without a budget used to count against it
+/// too, so ৳15,000 of rent with no budget made Food and Transport look
+/// over budget; it's now shown on its own line.
 class _BudgetTotals {
   const _BudgetTotals({
     required this.totalBudget,
-    required this.totalSpent,
-    required this.remaining,
-    required this.percent,
+    required this.budgetedSpent,
+    required this.unbudgetedSpent,
   });
 
   final double totalBudget;
-  final double totalSpent;
-  final double remaining;
-  final double percent;
+
+  /// Spent in categories that have a budget.
+  final double budgetedSpent;
+
+  /// Spent in categories without a budget.
+  final double unbudgetedSpent;
+
+  /// Every expense in the month, budgeted or not.
+  double get totalSpent => budgetedSpent + unbudgetedSpent;
+
+  double get remaining => totalBudget - budgetedSpent;
+
+  /// Not capped: 2.5 means 250% of the budget.
+  double get percent => totalBudget > 0 ? budgetedSpent / totalBudget : 0;
 
   factory _BudgetTotals.fromRows(List<_BudgetRowData> rows) {
-    final totalBudget = rows.fold<double>(
-      0,
-      (total, row) => total + row.budget,
-    );
-    final totalSpent = rows.fold<double>(0, (total, row) => total + row.spent);
-    final rawPercent = totalBudget > 0 ? totalSpent / totalBudget : 0.0;
-    final percent = rawPercent > 1 ? 1.0 : rawPercent;
+    var totalBudget = 0.0;
+    var budgetedSpent = 0.0;
+    var unbudgetedSpent = 0.0;
+    for (final row in rows) {
+      if (row.budget > 0) {
+        totalBudget += row.budget;
+        budgetedSpent += row.spent;
+      } else {
+        unbudgetedSpent += row.spent;
+      }
+    }
 
     return _BudgetTotals(
       totalBudget: totalBudget,
-      totalSpent: totalSpent,
-      remaining: totalBudget - totalSpent,
-      percent: percent,
+      budgetedSpent: budgetedSpent,
+      unbudgetedSpent: unbudgetedSpent,
     );
   }
+}
+
+/// A progress bar can't fill past full, so only the bar is capped; labels
+/// print the real percentage (an overspent budget reads 250%, not 100%).
+double _barValue(double fraction) {
+  if (fraction <= 0) return 0;
+  return fraction > 1 ? 1.0 : fraction;
 }
 
 List<_BudgetRowData> _budgetRowsForMonth(
@@ -4407,8 +4453,8 @@ List<_BudgetRowData> _budgetRowsForMonth(
   return categories.map((category) {
     final budget = budgetByCategory[category] ?? 0;
     final spent = spentByCategory[category] ?? 0;
-    final rawPercent = budget > 0 ? spent / budget : 0.0;
-    final percent = rawPercent > 1 ? 1.0 : rawPercent;
+    // Not capped, so an overspent category reads 250% rather than 100%.
+    final percent = budget > 0 ? spent / budget : 0.0;
 
     return _BudgetRowData(
       category: category,
