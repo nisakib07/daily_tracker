@@ -292,6 +292,37 @@ void main() {
     expect(cleared.budgets.single.id, 'b2');
   });
 
+  test('a budget save changes only the categories it lists', () {
+    Budget budget(String id, String category, double amount) {
+      return Budget(
+        id: id,
+        month: DateTime(2026, 9),
+        category: category,
+        amount: amount,
+        createdAt: _created,
+        updatedAt: _created,
+      );
+    }
+
+    // Gifts was budgeted on the website after this phone last downloaded.
+    final existing = [
+      budget('food', 'Food', 4000),
+      budget('rent', 'Rent', 9000),
+      budget('gifts', 'Gifts', 700),
+    ];
+    final save = _mutation('set_budgets', {
+      'month': DateTime(2026, 9).toIso8601String(),
+      'changes': {'Food': 4500, 'Rent': null, 'Mimi': 800, ' ': 100},
+    });
+
+    final shown = applyPendingMutations(_snapshot(budgets: existing), [save]);
+    final amounts = {
+      for (final item in shown.budgets) item.category: item.amount,
+    };
+    expect(amounts, {'Gifts': 700, 'Food': 4500, 'Mimi': 800});
+    expect(shown.budgets.firstWhere((b) => b.category == 'Gifts').id, 'gifts');
+  });
+
   test('a change the server already has under its mutation id is not '
       'counted twice', () {
     final expense = _mutation('money_out', {

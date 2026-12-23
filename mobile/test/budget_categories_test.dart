@@ -41,7 +41,7 @@ void main() {
     });
   }
 
-  testWidgets('a budget on a removed category is kept and saved', (
+  testWidgets('a budget on a removed category is kept, and left alone', (
     tester,
   ) async {
     final recorder = _BudgetRecorder();
@@ -66,7 +66,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save Budgets'));
     await tester.pumpAndSettle();
 
-    expect(recorder.saved, {'Charity': 500, 'Mimi': 1500});
+    // Only the changed budget is sent: Charity stays as the server has it.
+    expect(recorder.saved, {'Mimi': 1500});
     expect(tester.takeException(), isNull);
   });
 }
@@ -84,14 +85,14 @@ Future<void> _pump(WidgetTester tester, Size size, Widget child) async {
 }
 
 class _BudgetRecorder implements MoneyDataSource {
-  Map<String, double>? saved;
+  Map<String, double?>? saved;
 
   @override
-  Future<void> replaceBudgetsForMonth({
+  Future<void> saveBudgetChanges({
     required DateTime month,
-    required Map<String, double> budgets,
+    required Map<String, double?> changes,
   }) async {
-    saved = budgets;
+    saved = changes;
   }
 
   @override

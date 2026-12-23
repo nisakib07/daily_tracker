@@ -120,11 +120,12 @@ class CachedMoneyDataSource
 
   /// Renames a category on every saved transaction and budget (needs a
   /// connection; not queued), then refreshes so screens show the new name.
+  /// The server does it in one step (see [MoneyRepository.renameCategory]),
+  /// so a failure leaves nothing half renamed and trying again is safe.
   ///
   /// Changes waiting to sync are sent first. If any are still waiting (or
   /// failed), it throws [UnsyncedChangesException] instead: they still use
-  /// the old name, so they would bring it back once they sync (a queued
-  /// budget save would even delete the renamed budget).
+  /// the old name, so they would bring it back once they sync.
   Future<void> renameCategory({
     required CategoryKind kind,
     required String from,
@@ -691,14 +692,17 @@ class CachedMoneyDataSource
   }
 
   @override
-  Future<void> replaceBudgetsForMonth({
+  Future<void> saveBudgetChanges({
     required DateTime month,
-    required Map<String, double> budgets,
+    required Map<String, double?> changes,
   }) => _mutate(
-    kind: 'replace_budgets',
+    kind: 'set_budgets',
     payload: {
       'month': DateTime(month.year, month.month).toIso8601String(),
-      'budgets': budgets,
+      'changes': {
+        for (final entry in changes.entries)
+          entry.key: (entry.value ?? 0) > 0 ? entry.value : null,
+      },
     },
   );
 

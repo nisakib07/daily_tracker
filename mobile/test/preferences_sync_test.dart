@@ -10,6 +10,7 @@ class _FakeAccount implements AccountPreferencesStore {
   Map<String, dynamic>? stored;
   final saves = <Map<String, dynamic>>[];
   bool offline = false;
+  bool saveFails = false;
 
   @override
   String? userId = 'me';
@@ -22,10 +23,19 @@ class _FakeAccount implements AccountPreferencesStore {
 
   @override
   Future<void> save(Map<String, dynamic> preferences) async {
-    if (offline) throw Exception('offline');
+    if (offline || saveFails) throw Exception('offline');
     saves.add(preferences);
     stored = preferences;
   }
+}
+
+/// What another phone saved to the account meanwhile.
+void _savedElsewhere(_FakeAccount account, Map<String, dynamic> changes) {
+  account.stored = {...?account.stored, ...changes};
+}
+
+QuickAddShortcut _shortcutWith(Map<String, dynamic> changes) {
+  return QuickAddShortcut.fromJson({..._shortcut, ...changes})!;
 }
 
 const _shortcut = {
@@ -104,8 +114,9 @@ void main() {
 
     await PreferencesSync.instance.pull();
 
-    expect(await _custom(CategoryKind.expense), ['Rickshaw', 'Tea', 'Fees']);
-    expect(account.stored!['expense_categories'], ['Rickshaw', 'Tea', 'Fees']);
+    // This phone's order, with what the account adds at the end.
+    expect(await _custom(CategoryKind.expense), ['Fees', 'Rickshaw', 'Tea']);
+    expect(account.stored!['expense_categories'], ['Fees', 'Rickshaw', 'Tea']);
   });
 
   test('removed built-in categories sync both ways', () async {
@@ -212,5 +223,177 @@ void main() {
 
     expect(account.saves, isEmpty);
     expect(await _custom(CategoryKind.expense), ['Fees']);
+  });
+
+  test('an edit here keeps a category another phone added', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    await CategoryStore().addCustom(CategoryKind.expense, 'Fees');
+
+    // Another phone adds Tea; this one hasn't synced since and adds
+    // Rickshaw. Its upload used to replace the account's copy, erasing Tea.
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Tea'],
+    });
+    await CategoryStore().addCustom(CategoryKind.expense, 'Rickshaw');
+
+    expect(account.stored!['expense_categories'], ['Fees', 'Rickshaw', 'Tea']);
+    expect(await _custom(CategoryKind.expense), ['Fees', 'Rickshaw', 'Tea']);
+  });
+
+  test('a category removed on another phone stays removed', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    await CategoryStore().addCustom(CategoryKind.expense, 'Fees');
+    await CategoryStore().addCustom(CategoryKind.expense, 'Tea');
+
+    account.offline = true;
+    await CategoryStore().addCustom(CategoryKind.expense, 'Rickshaw');
+    account.offline = false;
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees'],
+    });
+    await PreferencesSync.instance.pull();
+
+    expect(account.stored!['expense_categories'], ['Fees', 'Rickshaw']);
+    expect(await _custom(CategoryKind.expense), ['Fees', 'Rickshaw']);
+  });
+
+  test('a category removed here stays removed', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    await CategoryStore().addCustom(CategoryKind.expense, 'Fees');
+    await CategoryStore().addCustom(CategoryKind.expense, 'Tea');
+
+    account.offline = true;
+    await CategoryStore().deleteCategory(CategoryKind.expense, 'Tea');
+    account.offline = false;
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Tea', 'Gym'],
+    });
+    await PreferencesSync.instance.pull();
+
+    expect(account.stored!['expense_categories'], ['Fees', 'Gym']);
+    expect(await _custom(CategoryKind.expense), ['Fees', 'Gym']);
+  });
+
+  test('a rename here keeps categories another phone added', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    final categories = CategoryStore();
+    final shortcuts = QuickAddShortcutStore();
+    await categories.addCustom(CategoryKind.expense, 'Fees');
+    await shortcuts.add(_shortcutWith({'category': 'Fees'}));
+
+    account.offline = true;
+    await categories.renameCategory(CategoryKind.expense, 'Fees', 'School');
+    await shortcuts.renameCategory('Fees', 'School');
+    account.offline = false;
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Tea'],
+    });
+    await PreferencesSync.instance.pull();
+
+    expect(account.stored!['expense_categories'], ['School', 'Tea']);
+    expect(await _custom(CategoryKind.expense), ['School', 'Tea']);
+    expect((await shortcuts.load()).single.category, 'School');
+  });
+
+  test('shortcuts merge one by one', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    final store = QuickAddShortcutStore();
+    await store.add(_shortcutWith({}));
+    await store.add(_shortcutWith({'id': 'tea', 'subCategory': 'Tea'}));
+
+    // This phone deletes tea and adds breakfast while offline; another
+    // phone changes lunch's amount and adds dinner.
+    account.offline = true;
+    await store.delete('tea');
+    await store.add(_shortcutWith({'id': 'breakfast', 'subCategory': 'Egg'}));
+    account.offline = false;
+    _savedElsewhere(account, {
+      'quick_add_shortcuts': [
+        {..._shortcut, 'amount': 150},
+        {..._shortcut, 'id': 'tea', 'subCategory': 'Tea'},
+        {..._shortcut, 'id': 'dinner', 'subCategory': 'Dinner'},
+      ],
+    });
+    await PreferencesSync.instance.pull();
+
+    final merged = await store.load();
+    expect(merged.map((item) => item.id), ['lunch', 'breakfast', 'dinner']);
+    expect(merged.first.amount, 150);
+    expect(account.stored!['quick_add_shortcuts'], hasLength(3));
+  });
+
+  test('a change of spelling on another phone is kept', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    await CategoryStore().addCustom(CategoryKind.expense, 'school fees');
+
+    _savedElsewhere(account, {
+      'expense_categories': ['School Fees'],
+    });
+    await PreferencesSync.instance.pull();
+
+    expect(await _custom(CategoryKind.expense), ['School Fees']);
+  });
+
+  test('a failed upload is merged again on the next sync', () async {
+    SharedPreferences.setMockInitialValues({});
+    final account = use(_FakeAccount());
+    await CategoryStore().addCustom(CategoryKind.expense, 'Fees');
+
+    account.saveFails = true;
+    await CategoryStore().addCustom(CategoryKind.expense, 'Tea');
+    account.saveFails = false;
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Gym'],
+    });
+    await PreferencesSync.instance.pull();
+
+    expect(account.stored!['expense_categories'], ['Fees', 'Tea', 'Gym']);
+    expect(await _custom(CategoryKind.expense), ['Fees', 'Tea', 'Gym']);
+  });
+
+  test('after updating the app, the synced copy is the base', () async {
+    // Synced by the version before merging; Tea was removed elsewhere since.
+    SharedPreferences.setMockInitialValues({
+      CategoryStore.expenseKey: <String>['Fees', 'Tea'],
+      'dmt_preferences_owner': 'me',
+      'dmt_preferences_updated_at': '2026-09-20T10:00:00.000Z',
+      'dmt_preferences_unsynced': false,
+    });
+    final account = use(
+      _FakeAccount(
+        stored: {
+          'expense_categories': ['Fees'],
+          'updated_at': '2026-09-21T10:00:00.000Z',
+        },
+      ),
+    );
+
+    await PreferencesSync.instance.pull();
+
+    expect(await _custom(CategoryKind.expense), ['Fees']);
+    expect(account.stored!['expense_categories'], ['Fees']);
+  });
+
+  test('a list an older version left out counts as unchanged', () {
+    final merged = mergePreferences(
+      base: {
+        'hidden_expense_categories': ['Food'],
+      },
+      local: {
+        'hidden_expense_categories': ['Food'],
+      },
+      remote: {
+        'expense_categories': ['Fees'],
+      },
+    );
+
+    expect(merged['hidden_expense_categories'], ['Food']);
+    expect(merged['expense_categories'], ['Fees']);
   });
 }

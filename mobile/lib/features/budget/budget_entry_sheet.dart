@@ -214,6 +214,18 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
       values[entry.key] = amount;
     }
 
+    // Only what was changed here is sent, so budgets set meanwhile on the
+    // website or another phone (which this form may not show) are kept.
+    final changes = budgetChanges(
+      saved: widget.existingBudgets,
+      edited: values,
+      shown: _controllers.keys,
+    );
+    if (changes.isEmpty) {
+      Navigator.of(context).pop(false);
+      return;
+    }
+
     setState(() {
       _isSaving = true;
       _error = null;
@@ -221,7 +233,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
     try {
       await (widget.dataSource ?? MoneyRepository(Supabase.instance.client))
-          .replaceBudgetsForMonth(month: widget.month, budgets: values);
+          .saveBudgetChanges(month: widget.month, changes: changes);
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
@@ -632,6 +644,27 @@ IconData _categoryIcon(String category) {
     'uncategorized' => Icons.category_outlined,
     _ => Icons.sell_outlined,
   };
+}
+
+/// The budgets a save changes: each category in [shown] whose amount in
+/// [edited] differs from [saved], mapped to its new amount, or to null when
+/// its budget is removed. A missing or zero amount means no budget.
+Map<String, double?> budgetChanges({
+  required Map<String, double> saved,
+  required Map<String, double> edited,
+  required Iterable<String> shown,
+}) {
+  double? budgetOf(Map<String, double> amounts, String category) {
+    final amount = amounts[category];
+    return amount != null && amount > 0 ? amount : null;
+  }
+
+  final changes = <String, double?>{};
+  for (final category in shown) {
+    final amount = budgetOf(edited, category);
+    if (amount != budgetOf(saved, category)) changes[category] = amount;
+  }
+  return changes;
 }
 
 String _initialText(double? value) {

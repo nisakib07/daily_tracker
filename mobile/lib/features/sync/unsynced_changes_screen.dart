@@ -309,10 +309,20 @@ MutationDescription describeQueuedMutation(
       'Delete investment',
       investment('investment_id'),
     ),
+    'set_budgets' => MutationDescription(
+      'Update budgets',
+      join([month('month'), _budgetCategories(payload['changes'])]),
+    ),
     'replace_budgets' => MutationDescription('Update budgets', month('month')),
     'clear_budgets' => MutationDescription('Clear budgets', month('month')),
     _ => MutationDescription('Change', mutation.kind),
   };
+}
+
+/// The categories a budget save changes, as "Food, Mimi".
+String _budgetCategories(Object? changes) {
+  if (changes is! Map) return '';
+  return changes.keys.map((key) => key.toString()).join(', ');
 }
 
 String _describeTransaction(DashboardSnapshot? snapshot, String id) {
