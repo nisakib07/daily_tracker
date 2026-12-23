@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:money_master/features/auth/confirm_email_screen.dart';
 import 'package:money_master/features/auth/forgot_password_screen.dart';
 import 'package:money_master/features/auth/sign_in_screen.dart';

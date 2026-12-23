@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:money_master/core/app_lock_controller.dart';
 import 'package:money_master/features/auth/app_lock_gate.dart';
 import 'package:money_master/shared/theme/app_theme.dart';
