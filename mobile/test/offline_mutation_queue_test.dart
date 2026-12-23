@@ -235,6 +235,112 @@ void main() {
     expect(queue.pendingCount, 1);
     expect(queue.failedCount, 0);
   });
+
+  test('a cancelled drain (signed out) stops before the next mutation and '
+      'keeps the rest queued without counting a failure', () async {
+    final store = MemoryDashboardCacheStore();
+    final queue = OfflineMutationQueue(store: store, key: 'test-queue');
+    final first = queue.create('delete_transaction', {'id': 'a'});
+    final second = queue.create('delete_transaction', {'id': 'b'});
+    final third = queue.create('delete_transaction', {'id': 'c'});
+    for (final mutation in [first, second, third]) {
+      await queue.enqueue(mutation);
+    }
+
+    var signedOut = false;
+    // Signing out happens while the second one is being sent; the server
+    // then refuses it, as it would without a session.
+    final executor = _CallbackExecutor((mutation) {
+      if (mutation.id != second.id) return;
+      signedOut = true;
+      throw const PostgrestException(message: 'denied', code: '42501');
+    });
+
+    final applied = await queue.drain(executor, isCancelled: () => signedOut);
+
+    expect(applied, 1);
+    expect(executor.executed, [first.id, second.id]);
+    expect(queue.pendingMutations.map((item) => item.id), [
+      second.id,
+      third.id,
+    ]);
+    expect(queue.pendingMutations.first.attempts, 0);
+    expect(queue.failedCount, 0);
+  });
+
+  test('a queue that could not be read is read again on the next load, '
+      'not treated as empty', () async {
+    final backing = MemoryDashboardCacheStore();
+    final seeded = OfflineMutationQueue(store: backing, key: 'test-queue');
+    await seeded.enqueue(seeded.create('money_in', {'amount': 10}));
+
+    final store = _FlakyStore(backing)..failReads = 1;
+    final queue = OfflineMutationQueue(store: store, key: 'test-queue');
+
+    await expectLater(queue.load(), throwsA(isA<StateError>()));
+    await queue.load();
+
+    expect(queue.pendingCount, 1);
+  });
+
+  test('a change that could not be saved on the phone is not kept in memory '
+      'to sync later', () async {
+    final store = _FlakyStore(MemoryDashboardCacheStore());
+    final queue = OfflineMutationQueue(store: store, key: 'test-queue');
+    await queue.load();
+
+    store.failWrites = 1;
+    await expectLater(
+      queue.enqueue(queue.create('money_in', {'amount': 10})),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(queue.pendingCount, 0);
+  });
+}
+
+class _CallbackExecutor implements IdempotentMoneyMutationExecutor {
+  _CallbackExecutor(this._onExecute);
+
+  final void Function(QueuedMoneyMutation mutation) _onExecute;
+  final List<String> executed = [];
+
+  @override
+  Future<void> executeMutation(QueuedMoneyMutation mutation) async {
+    executed.add(mutation.id);
+    _onExecute(mutation);
+  }
+}
+
+/// A store whose next [failReads] reads and [failWrites] writes throw, like
+/// an encryption key that can't be loaded for a moment.
+class _FlakyStore implements DashboardCacheStore {
+  _FlakyStore(this._inner);
+
+  final DashboardCacheStore _inner;
+  int failReads = 0;
+  int failWrites = 0;
+
+  @override
+  Future<String?> read(String key) async {
+    if (failReads > 0) {
+      failReads--;
+      throw StateError('key unavailable');
+    }
+    return _inner.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (failWrites > 0) {
+      failWrites--;
+      throw StateError('key unavailable');
+    }
+    await _inner.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) => _inner.delete(key);
 }
 
 class _FakeExecutor implements IdempotentMoneyMutationExecutor {

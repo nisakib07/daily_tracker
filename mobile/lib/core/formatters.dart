@@ -7,12 +7,16 @@ final NumberFormat _paisaFormat = NumberFormat('#,##0.00', 'en_US');
 /// ৳1,234.56. Rounding to whole Taka used to hide fees and make balances
 /// disagree with the bank or bKash. Works in whole paisa, so floating-point
 /// leftovers (0.1 + 0.2) never show and a tiny negative never prints "-0".
+/// A negative amount puts the sign before the Taka sign (-৳250), the same
+/// way the screens that add their own sign write it.
 String formatMoney(num value) {
   final paisa = (value * 100).round();
-  if (paisa % 100 == 0) {
-    return '৳${_moneyFormat.format(paisa ~/ 100)}';
+  final sign = paisa < 0 ? '-' : '';
+  final whole = paisa.abs();
+  if (whole % 100 == 0) {
+    return '$sign৳${_moneyFormat.format(whole ~/ 100)}';
   }
-  return '৳${_paisaFormat.format(paisa / 100)}';
+  return '$sign৳${_paisaFormat.format(whole / 100)}';
 }
 
 String formatShortDate(DateTime value) {

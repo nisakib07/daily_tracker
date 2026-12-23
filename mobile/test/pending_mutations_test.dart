@@ -291,4 +291,80 @@ void main() {
     ]);
     expect(cleared.budgets.single.id, 'b2');
   });
+
+  test('a change the server already has under its mutation id is not '
+      'counted twice', () {
+    final expense = _mutation('money_out', {
+      'amount': 250,
+      'account_id': 'cash',
+      'category': 'Food',
+      'occurred_at': _at(DateTime(2026, 9, 15, 13)),
+    });
+    final queuedButSaved = _mutation('money_in', {
+      'amount': 40,
+      'account_id': 'cash',
+      'category': 'Gift',
+      'occurred_at': _at(DateTime(2026, 9, 16, 9)),
+    });
+    // The refresh already brought both rows (migration 004 gives each the
+    // id of the mutation that created it).
+    final server = _snapshot(
+      transactions: [
+        _income(queuedButSaved.id, 40, DateTime(2026, 9, 16, 9)),
+        TransactionRecord(
+          id: expense.id,
+          type: 'expense',
+          amount: 250,
+          fromAccountId: 'cash',
+          category: 'Food',
+          occurredAt: DateTime(2026, 9, 15, 13),
+          createdAt: DateTime(2026, 9, 15, 13),
+        ),
+        _income('older', 500, DateTime(2026, 9, 10, 10)),
+      ],
+    );
+
+    final shown = applyPendingMutations(
+      server,
+      [expense, queuedButSaved],
+      alreadySaved: {expense.id},
+    );
+
+    expect(shown.transactions, hasLength(3));
+    expect(shown.transactions.where((item) => item.pending), isEmpty);
+    expect(_balance(shown, 'cash'), 290);
+  });
+
+  test('an offline adjustment that the server already has is not added '
+      'again, but the rename still shows', () {
+    final update = _mutation('update_account', {
+      'account_id': 'cash',
+      'name': 'Wallet cash',
+      'adjustment_amount': 100,
+      'add_money': true,
+      'note': '',
+    });
+    final server = _snapshot(
+      transactions: [
+        TransactionRecord(
+          id: update.id,
+          type: 'income',
+          amount: 100,
+          toAccountId: 'cash',
+          category: 'Balance Adjustment',
+          occurredAt: DateTime(2026, 9, 21),
+          createdAt: DateTime(2026, 9, 21),
+        ),
+      ],
+    );
+
+    final shown = applyPendingMutations(server, [update]);
+
+    expect(shown.transactions, hasLength(1));
+    expect(_balance(shown, 'cash'), 100);
+    expect(
+      shown.accounts.firstWhere((item) => item.id == 'cash').name,
+      'Wallet cash',
+    );
+  });
 }

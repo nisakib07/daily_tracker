@@ -22,13 +22,20 @@ Future<void> showAnalyticsSheet({
 }
 
 class AnalyticsSheet extends StatelessWidget {
-  const AnalyticsSheet({super.key, required this.snapshot});
+  const AnalyticsSheet({super.key, required this.snapshot, this.now});
 
   final DashboardSnapshot snapshot;
 
+  /// The moment the report is for. Defaults to the current time; tests pin
+  /// it to a given day of the month.
+  final DateTime? now;
+
   @override
   Widget build(BuildContext context) {
-    final analytics = _AnalyticsData.fromSnapshot(snapshot);
+    final analytics = _AnalyticsData.fromSnapshot(
+      snapshot,
+      now: now ?? DateTime.now(),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -60,7 +67,7 @@ class AnalyticsSheet extends StatelessWidget {
                         24,
                       ),
                       children: [
-                        const _AnalyticsHeader(),
+                        _AnalyticsHeader(month: analytics.now),
                         const SizedBox(height: 18),
                         _AnalyticsReportLayout(analytics: analytics),
                       ],
@@ -151,7 +158,9 @@ class _AnalyticsReportLayout extends StatelessWidget {
 }
 
 class _AnalyticsHeader extends StatelessWidget {
-  const _AnalyticsHeader();
+  const _AnalyticsHeader({required this.month});
+
+  final DateTime month;
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +218,7 @@ class _AnalyticsHeader extends StatelessWidget {
             ),
           ),
           child: Text(
-            DateFormat('MMM yyyy').format(DateTime.now()),
+            DateFormat('MMM yyyy').format(month),
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: AppTheme.neonCyan,
               fontWeight: FontWeight.w900,
@@ -419,7 +428,7 @@ class _MonthlyFlowCard extends StatelessWidget {
             _CardTitle(
               icon: Icons.waterfall_chart,
               title: 'Monthly Flow',
-              subtitle: formatMonth(DateTime.now()),
+              subtitle: formatMonth(analytics.now),
               color: AppTheme.neonCyan,
             ),
             const SizedBox(height: 12),
@@ -884,7 +893,7 @@ class _SpendingHeatmapCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final month = DateTime.now();
+    final month = analytics.now;
     final firstDay = DateTime(month.year, month.month);
     final days = DateUtils.getDaysInMonth(month.year, month.month);
     final offset = firstDay.weekday % 7;
@@ -941,7 +950,7 @@ class _SpendingHeatmapCard extends StatelessWidget {
                   day: day,
                   amount: amount,
                   maxAmount: maxSpend,
-                  isToday: _isSameDay(date, DateTime.now()),
+                  isToday: _isSameDay(date, analytics.now),
                   onTap: () => _showDayDetailSheet(
                     context: context,
                     date: date,
@@ -1334,6 +1343,7 @@ class _MetricTile extends StatelessWidget {
 
 class _AnalyticsData {
   const _AnalyticsData({
+    required this.now,
     required this.health,
     required this.cashFlowForecast,
     required this.spendCutSuggestions,
@@ -1347,6 +1357,8 @@ class _AnalyticsData {
     required this.lastMonthExpense,
   });
 
+  /// The moment the report was worked out for; "this month" is its month.
+  final DateTime now;
   final _HealthScore health;
   final _CashFlowForecast cashFlowForecast;
   final List<SpendCutSuggestion> spendCutSuggestions;
@@ -1359,8 +1371,10 @@ class _AnalyticsData {
   final double thisMonthExpense;
   final double lastMonthExpense;
 
-  factory _AnalyticsData.fromSnapshot(DashboardSnapshot snapshot) {
-    final now = DateTime.now();
+  factory _AnalyticsData.fromSnapshot(
+    DashboardSnapshot snapshot, {
+    required DateTime now,
+  }) {
     final thisMonth = _monthOnly(now);
     final lastMonth = DateTime(now.year, now.month - 1);
     final thisMonthTx = snapshot.transactions
@@ -1374,9 +1388,9 @@ class _AnalyticsData {
         )
         .toList();
 
-    final thisMonthIncome = _sumType(thisMonthTx, 'income');
-    final thisMonthExpense = _sumType(thisMonthTx, 'expense');
-    final lastMonthExpense = _sumType(lastMonthTx, 'expense');
+    final thisMonthIncome = _sumIncome(thisMonthTx);
+    final thisMonthExpense = _sumExpense(thisMonthTx);
+    final lastMonthExpense = _sumExpense(lastMonthTx);
 
     final categoryRows = _categorySpending(thisMonthTx);
     final dailySpending = _dailySpending(thisMonthTx);
@@ -1397,6 +1411,7 @@ class _AnalyticsData {
       outstandingDebt: snapshot.totalToPay,
       budgets: budgets,
       categoryRows: categoryRows,
+      now: now,
     );
     final insights = _generateInsights(
       snapshot: snapshot,
@@ -1406,17 +1421,20 @@ class _AnalyticsData {
       thisMonthExpense: thisMonthExpense,
       lastMonthExpense: lastMonthExpense,
       categoryRows: categoryRows,
-      dailyAverage: dailyAverage,
+      now: now,
     );
     final cashFlowForecast = _calculateCashFlowForecast(
       transactions: snapshot.transactions,
       currentBalance: snapshot.totalBalance,
+      now: now,
     );
     final spendCutSuggestions = suggestSpendingCuts(
       transactions: snapshot.transactions,
+      now: now,
     );
 
     return _AnalyticsData(
+      now: now,
       health: health,
       cashFlowForecast: cashFlowForecast,
       spendCutSuggestions: spendCutSuggestions,
@@ -1519,8 +1537,8 @@ _HealthScore _calculateHealth({
   required double outstandingDebt,
   required List<Budget> budgets,
   required List<_CategorySpend> categoryRows,
+  required DateTime now,
 }) {
-  final now = DateTime.now();
   final periodStart = now.subtract(const Duration(days: 30));
   final priorPeriodStart = now.subtract(const Duration(days: 60));
 
@@ -1533,10 +1551,10 @@ _HealthScore _calculateHealth({
     return !date.isBefore(priorPeriodStart) && date.isBefore(periodStart);
   });
 
-  final periodIncome = _sumType(periodTx.toList(), 'income');
-  final periodExpense = _sumType(periodTx.toList(), 'expense');
-  final priorPeriodIncome = _sumType(priorPeriodTx.toList(), 'income');
-  final priorPeriodExpense = _sumType(priorPeriodTx.toList(), 'expense');
+  final periodIncome = _sumIncome(periodTx);
+  final periodExpense = _sumExpense(periodTx);
+  final priorPeriodIncome = _sumIncome(priorPeriodTx);
+  final priorPeriodExpense = _sumExpense(priorPeriodTx);
 
   // 1. Savings Rate (0-25)
   final hasFlowData = periodIncome > 0 || periodExpense > 0;
@@ -1811,15 +1829,17 @@ const _forecastWindowDays = 30;
 const _forecastMinHistoryDays = 7;
 
 /// Projects when the total balance will run out (or how it'll grow) based on
-/// the trailing net daily cash flow across all accounts. Transfers between
-/// own accounts net to zero automatically since both the credit and debit
-/// side of the same transaction are included in the same sum. Mirrors
-/// calculateCashFlowForecast in the web app's lib/smart-insights.ts.
+/// the trailing daily trend of real income minus real spending. Loans,
+/// investments and balance adjustments are one-offs, not a daily trend:
+/// counting them made one loan to a friend forecast running out of money,
+/// and made borrowing look like growth. Transfers between own accounts
+/// aren't income or spending either. Based on calculateCashFlowForecast in
+/// the web app's lib/smart-insights.ts.
 _CashFlowForecast _calculateCashFlowForecast({
   required List<TransactionRecord> transactions,
   required double currentBalance,
+  required DateTime now,
 }) {
-  final now = DateTime.now();
   final windowStart = now.subtract(const Duration(days: _forecastWindowDays));
 
   DateTime? earliest;
@@ -1850,24 +1870,25 @@ _CashFlowForecast _calculateCashFlowForecast({
   for (final transaction in transactions) {
     final date = transaction.displayDate;
     if (date.isBefore(windowStart) || date.isAfter(now)) continue;
-    if (transaction.toAccountId != null) netChange += transaction.amount;
-    if (transaction.fromAccountId != null) netChange -= transaction.amount;
+    if (transaction.countsAsIncome) netChange += transaction.amount;
+    if (transaction.countsAsExpense) netChange -= transaction.amount;
   }
 
   final avgDailyNetChange = netChange / daysOfHistory;
+  // Real amounts almost never net to exactly zero, so under ৳1 a day either
+  // way counts as steady.
+  final steady = avgDailyNetChange.abs() < 1;
 
-  if (avgDailyNetChange >= 0) {
+  if (steady || avgDailyNetChange > 0) {
     final projectedGrowth = avgDailyNetChange * 30;
     return _CashFlowForecast(
-      status: avgDailyNetChange == 0
-          ? _ForecastStatus.stable
-          : _ForecastStatus.growing,
+      status: steady ? _ForecastStatus.stable : _ForecastStatus.growing,
       currentBalance: currentBalance,
       avgDailyNetChange: avgDailyNetChange,
       daysOfHistory: daysOfHistory,
       projectedDate: null,
       daysRemaining: null,
-      message: avgDailyNetChange == 0
+      message: steady
           ? 'Your balance has held steady recently — income and spending '
                 'are roughly matched.'
           : 'At this pace, your balance is on track to grow by '
@@ -1931,7 +1952,7 @@ List<_Insight> _generateInsights({
   required double thisMonthExpense,
   required double lastMonthExpense,
   required List<_CategorySpend> categoryRows,
-  required double dailyAverage,
+  required DateTime now,
 }) {
   final insights = <_Insight>[];
 
@@ -1989,26 +2010,46 @@ List<_Insight> _generateInsights({
     }
   }
 
-  if (lastMonthExpense > 0) {
+  // Like for like: this month so far against the same days of last month.
+  // Comparing a partial month with the whole of last month praised
+  // "Spending down" for most of every month.
+  final lastMonth = DateTime(now.year, now.month - 1);
+  final lastMonthDays = DateUtils.getDaysInMonth(
+    lastMonth.year,
+    lastMonth.month,
+  );
+  final daysSoFar = now.day > lastMonthDays ? lastMonthDays : now.day;
+  var lastMonthToDate = 0.0;
+  for (final transaction in lastMonthTx) {
+    if (!transaction.countsAsExpense) continue;
+    final date = transaction.displayDate;
+    final day = (date.isUtc ? date.toLocal() : date).day;
+    if (day <= daysSoFar) lastMonthToDate += transaction.amount;
+  }
+  final period = daysSoFar == 1 ? 'on the 1st' : 'in the first $daysSoFar days';
+
+  var spendingDown = false;
+  if (lastMonthToDate > 0) {
     final change =
-        ((thisMonthExpense - lastMonthExpense) / lastMonthExpense) * 100;
+        ((thisMonthExpense - lastMonthToDate) / lastMonthToDate) * 100;
     if (change > 20) {
+      final amount = formatMoney(thisMonthExpense - lastMonthToDate);
       insights.add(
         _Insight(
           title: 'Spending up ${change.round()}%',
-          description:
-              'This month is ${formatMoney(thisMonthExpense - lastMonthExpense)} higher than last month.',
+          description: '$amount more than $period of last month.',
           icon: Icons.trending_up,
           color: AppTheme.neonAmber,
           priority: 7,
         ),
       );
     } else if (change < -20) {
+      spendingDown = true;
+      final amount = formatMoney(lastMonthToDate - thisMonthExpense);
       insights.add(
         _Insight(
           title: 'Spending down ${change.abs().round()}%',
-          description:
-              'You spent ${formatMoney(lastMonthExpense - thisMonthExpense)} less than last month.',
+          description: '$amount less than $period of last month.',
           icon: Icons.trending_down,
           color: AppTheme.neonEmerald,
           priority: 7,
@@ -2017,37 +2058,22 @@ List<_Insight> _generateInsights({
     }
   }
 
-  final totalInvested = snapshot.transactions
-      .where((transaction) => transaction.type == 'invest')
-      .fold<double>(0, (total, transaction) => total + transaction.amount);
-  final totalReturned = snapshot.transactions
-      .where((transaction) => transaction.type == 'invest_return')
-      .fold<double>(0, (total, transaction) => total + transaction.amount);
-  if (totalInvested > 0) {
-    final net = totalReturned - totalInvested;
-    final roi = (net / totalInvested) * 100;
-    insights.add(
-      _Insight(
-        title: 'Investment portfolio',
-        description:
-            '${net >= 0 ? 'Profit' : 'Loss'} ${formatMoney(net.abs())}, ROI ${roi.toStringAsFixed(1)}%.',
-        icon: Icons.business_center_outlined,
-        color: net >= 0 ? AppTheme.neonEmerald : AppTheme.neonCyan,
-        priority: 9.5,
-      ),
-    );
-  }
+  final investmentInsight = _investmentInsight(snapshot);
+  if (investmentInsight != null) insights.add(investmentInsight);
 
-  if (dailyAverage > 0 && lastMonthExpense > 0) {
-    final now = DateTime.now();
-    final projected =
-        dailyAverage * DateUtils.getDaysInMonth(now.year, now.month);
+  // Month-end projection: spent so far, plus what last month spent in the
+  // days still to come. A daily rate from this month alone exploded early
+  // on (rent on the 1st times 31 days). Held back for the first week, and
+  // never shown next to "Spending down".
+  if (!spendingDown && now.day >= 7 && lastMonthExpense > 0) {
+    final projected = thisMonthExpense + (lastMonthExpense - lastMonthToDate);
     if (projected > lastMonthExpense * 1.2) {
       insights.add(
         _Insight(
           title: 'Projected to exceed last month',
           description:
-              'At this pace, month-end spend may reach ${formatMoney(projected)}.',
+              'If the rest of the month goes like last month, spending '
+              'will reach about ${formatMoney(projected)}.',
           icon: Icons.lightbulb_outline,
           color: AppTheme.neonAmber,
           priority: 5,
@@ -2060,16 +2086,96 @@ List<_Insight> _generateInsights({
   return insights.take(4).toList();
 }
 
-double _sumType(List<TransactionRecord> transactions, String type) {
+/// Money in an active investment is still invested (there's no current
+/// value to compare it with), so only closed investments have a profit or
+/// loss; every active one used to read as a 100% loss. Ranked below the
+/// month's spending signals so it doesn't take their slot every month.
+_Insight? _investmentInsight(DashboardSnapshot snapshot) {
+  final statusById = {
+    for (final investment in snapshot.investments)
+      investment.id: investment.status,
+  };
+  final investedById = <String, double>{};
+  final returnedById = <String, double>{};
+  for (final transaction in snapshot.transactions) {
+    final id = transaction.investmentId;
+    if (id == null) continue;
+    if (transaction.type == 'invest') {
+      investedById[id] = (investedById[id] ?? 0) + transaction.amount;
+    } else if (transaction.type == 'invest_return') {
+      returnedById[id] = (returnedById[id] ?? 0) + transaction.amount;
+    }
+  }
+
+  var closedInvested = 0.0;
+  var closedReturned = 0.0;
+  var activeInvested = 0.0;
+  var activeReturned = 0.0;
+  var stillInvested = 0.0;
+  for (final id in {...investedById.keys, ...returnedById.keys}) {
+    final invested = investedById[id] ?? 0.0;
+    final returned = returnedById[id] ?? 0.0;
+    final status = statusById[id];
+    if (status != null && status != 'active') {
+      closedInvested += invested;
+      closedReturned += returned;
+    } else {
+      activeInvested += invested;
+      activeReturned += returned;
+      if (invested > returned) stillInvested += invested - returned;
+    }
+  }
+
+  if (closedInvested > 0 || closedReturned > 0) {
+    final net = closedReturned - closedInvested;
+    final roi = closedInvested > 0 ? (net / closedInvested) * 100 : 0.0;
+    final result = net >= 0 ? 'Profit' : 'Loss';
+    final amount = formatMoney(net.abs());
+    final roiText = roi.toStringAsFixed(1);
+    final closedNote = '$result $amount on closed ones, ROI $roiText%.';
+    final still = formatMoney(stillInvested);
+    return _Insight(
+      title: 'Investment portfolio',
+      description: stillInvested > 0
+          ? '$closedNote $still is still invested.'
+          : closedNote,
+      icon: Icons.business_center_outlined,
+      color: net >= 0 ? AppTheme.neonEmerald : AppTheme.neonCyan,
+      priority: 6,
+    );
+  }
+  if (activeInvested <= 0) return null;
+
+  final investedText = formatMoney(activeInvested);
+  final returnedText = formatMoney(activeReturned);
+  return _Insight(
+    title: 'Investment portfolio',
+    description: 'Invested $investedText, $returnedText returned so far.',
+    icon: Icons.business_center_outlined,
+    color: AppTheme.neonCyan,
+    priority: 6,
+  );
+}
+
+/// Real income only: balance adjustments change a balance but aren't money
+/// earned, so every analytics figure leaves them out.
+double _sumIncome(Iterable<TransactionRecord> transactions) {
   return transactions
-      .where((transaction) => transaction.type == type)
+      .where((transaction) => transaction.countsAsIncome)
+      .fold<double>(0, (total, transaction) => total + transaction.amount);
+}
+
+/// Real spending only; see [_sumIncome].
+double _sumExpense(Iterable<TransactionRecord> transactions) {
+  return transactions
+      .where((transaction) => transaction.countsAsExpense)
       .fold<double>(0, (total, transaction) => total + transaction.amount);
 }
 
 List<_CategorySpend> _categorySpending(List<TransactionRecord> transactions) {
   final spending = <String, double>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final category = (transaction.category ?? '').trim().isEmpty
         ? 'Uncategorized'
         : transaction.category!.trim();
@@ -2089,7 +2195,7 @@ List<_CategorySpend> _categorySpending(List<TransactionRecord> transactions) {
 Map<String, double> _dailySpending(List<TransactionRecord> transactions) {
   final spending = <String, double>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final key = _dateKey(transaction.displayDate);
     spending[key] = (spending[key] ?? 0) + transaction.amount;
   }
@@ -2101,7 +2207,7 @@ Map<String, List<TransactionRecord>> _dailyExpenseTransactions(
 ) {
   final byDate = <String, List<TransactionRecord>>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final key = _dateKey(transaction.displayDate);
     (byDate[key] ??= []).add(transaction);
   }

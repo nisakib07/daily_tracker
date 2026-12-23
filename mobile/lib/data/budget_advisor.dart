@@ -84,9 +84,12 @@ BudgetHistorySummary summarizeBudgetHistory({
     final date = transaction.displayDate;
     if (date.isBefore(windowStart) || date.isAfter(now)) continue;
 
-    if (transaction.type == 'income') {
+    // Balance adjustments (how starting balances are entered) aren't income
+    // or spending, so they'd inflate average income or suggest a budget
+    // for "Balance Adjustment".
+    if (transaction.countsAsIncome) {
       totalIncome += transaction.amount;
-    } else if (transaction.type == 'expense') {
+    } else if (transaction.countsAsExpense) {
       final category = _normalizedCategory(transaction.category);
       categorySpend[category] =
           (categorySpend[category] ?? 0) + transaction.amount;
@@ -186,12 +189,14 @@ class SpendCutContext {
   final Map<String, double> lastMonthCategorySpending;
 }
 
+/// [now] defaults to the current time; "this month" is its month.
 SpendCutContext summarizeSpendCutContext({
   required List<TransactionRecord> transactions,
+  DateTime? now,
 }) {
-  final now = DateTime.now();
-  final thisMonth = DateTime(now.year, now.month);
-  final lastMonth = DateTime(now.year, now.month - 1);
+  final today = now ?? DateTime.now();
+  final thisMonth = DateTime(today.year, today.month);
+  final lastMonth = DateTime(today.year, today.month - 1);
 
   final thisMonthTx = transactions
       .where((t) => _isSameMonth(t.displayDate, thisMonth))
@@ -201,7 +206,7 @@ SpendCutContext summarizeSpendCutContext({
       .toList();
 
   return SpendCutContext(
-    thisMonthIncome: _sumType(thisMonthTx, 'income'),
+    thisMonthIncome: _sumIncome(thisMonthTx),
     thisMonthCategorySpending: _categoryTotals(thisMonthTx),
     lastMonthCategorySpending: _categoryTotals(lastMonthTx),
   );
@@ -212,8 +217,12 @@ SpendCutContext summarizeSpendCutContext({
 /// take up an unusually large share of this month's income.
 List<SpendCutSuggestion> suggestSpendingCuts({
   required List<TransactionRecord> transactions,
+  DateTime? now,
 }) {
-  final context = summarizeSpendCutContext(transactions: transactions);
+  final context = summarizeSpendCutContext(
+    transactions: transactions,
+    now: now,
+  );
   final thisMonthIncome = context.thisMonthIncome;
   final thisMonthCategorySpend = context.thisMonthCategorySpending;
   final lastMonthCategorySpend = context.lastMonthCategorySpending;
@@ -291,16 +300,16 @@ String _normalizedCategory(String? category) {
 Map<String, double> _categoryTotals(List<TransactionRecord> transactions) {
   final totals = <String, double>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final category = _normalizedCategory(transaction.category);
     totals[category] = (totals[category] ?? 0) + transaction.amount;
   }
   return totals;
 }
 
-double _sumType(List<TransactionRecord> transactions, String type) {
+double _sumIncome(List<TransactionRecord> transactions) {
   return transactions
-      .where((t) => t.type == type)
+      .where((t) => t.countsAsIncome)
       .fold(0.0, (sum, t) => sum + t.amount);
 }
 

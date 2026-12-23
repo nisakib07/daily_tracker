@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/app_logger.dart';
 import '../core/date_times.dart';
 import '../models/money_models.dart';
 import 'category_store.dart';
@@ -198,17 +199,18 @@ class DashboardSnapshot {
   // early hours of the 1st landed in the previous month and the header
   // disagreed with the Monthly snapshot panel. Every transaction is loaded
   // anyway. The summary's account balances don't depend on time zone and
-  // are still used.
-  double get monthIncome => _monthlyTotal('income');
+  // are still used. Balance adjustments aren't income or spending, so
+  // they're left out (they still count in account balances).
+  double get monthIncome => _monthlyTotal((item) => item.countsAsIncome);
 
-  double get monthExpense => _monthlyTotal('expense');
+  double get monthExpense => _monthlyTotal((item) => item.countsAsExpense);
 
-  double _monthlyTotal(String type) {
+  double _monthlyTotal(bool Function(TransactionRecord item) counts) {
     final now = DateTime.now();
     return transactions
         .where((transaction) {
           final date = transaction.displayDate;
-          return transaction.type == type &&
+          return counts(transaction) &&
               date.year == now.year &&
               date.month == now.month;
         })
@@ -387,28 +389,59 @@ class MoneyRepository
   bool? _advancedRpcAvailable;
   bool? _mutationRpcAvailable;
 
+  /// How long a save may take before it's treated as offline and queued.
+  /// Retrying is safe: apply_money_mutation ignores a mutation id it has
+  /// already applied.
+  static const mutationTimeout = Duration(seconds: 20);
+
+  /// How long one read (a table, or a page of transactions) may take.
+  static const readTimeout = Duration(seconds: 30);
+
+  static const _transactionColumns =
+      'id,type,amount,from_account_id,to_account_id,person_id,'
+      'investment_id,category,note,occurred_at,created_at';
+
   @override
   Future<DashboardSnapshot> fetchDashboard() async {
-    final accountsFuture = client
-        .from('accounts')
-        .select('id,name,type,created_at')
-        .order('created_at');
-    final peopleFuture = client
-        .from('people')
-        .select('id,name,phone,note,created_at')
-        .order('name');
-    final investmentsFuture = client
-        .from('investments')
-        .select('id,name,description,status,created_at')
-        .order('created_at', ascending: false);
+    // Started together and awaited together. (A query builder only sends
+    // its request once awaited, so awaiting them one by one used to run
+    // them one after another.)
+    final accountsFuture = _timed(
+      () => client
+          .from('accounts')
+          .select('id,name,type,created_at')
+          .order('created_at'),
+    );
+    final peopleFuture = _timed(
+      () => client
+          .from('people')
+          .select('id,name,phone,note,created_at')
+          .order('name'),
+    );
+    final investmentsFuture = _timed(
+      () => client
+          .from('investments')
+          .select('id,name,description,status,created_at')
+          .order('created_at', ascending: false),
+    );
     final transactionsFuture = _fetchAllTransactions();
-    final budgetsFuture = client
-        .from('budgets')
-        .select('id,month,category,amount,created_at,updated_at')
-        .order('month', ascending: false)
-        .order('category');
-    final summaryFuture = fetchServerSummary(DateTime.now());
+    final budgetsFuture = _timed(
+      () => client
+          .from('budgets')
+          .select('id,month,category,amount,created_at,updated_at')
+          .order('month', ascending: false)
+          .order('category'),
+    );
+    final summaryFuture = _optionalServerSummary(DateTime.now());
 
+    await Future.wait<Object?>([
+      accountsFuture,
+      peopleFuture,
+      investmentsFuture,
+      transactionsFuture,
+      budgetsFuture,
+      summaryFuture,
+    ]);
     final accountRows = await accountsFuture;
     final personRows = await peopleFuture;
     final investmentRows = await investmentsFuture;
@@ -441,34 +474,84 @@ class MoneyRepository
     );
   }
 
+  /// Every transaction, newest first. Pages by keyset (each page starts
+  /// after the last row of the one before) rather than by offset: a save or
+  /// a queued change syncing during the download used to shift the offsets,
+  /// so a row came back twice or was skipped, and the totals built from
+  /// this list were wrong. Rows are also de-duplicated by id, and paging
+  /// stops only on an empty page, so a server limit below [pageSize] can't
+  /// cut the history short.
   Future<List<TransactionRecord>> _fetchAllTransactions() async {
     const pageSize = 1000;
     final transactions = <TransactionRecord>[];
-    var from = 0;
+    final seen = <String>{};
+    String? beforeAt;
+    String? beforeId;
 
     while (true) {
-      final rows = await client
-          .from('transactions')
-          .select(
-            'id,type,amount,from_account_id,to_account_id,person_id,'
-            'investment_id,category,note,occurred_at,created_at',
-          )
-          .order('occurred_at', ascending: false)
-          .order('id', ascending: false)
-          .range(from, from + pageSize - 1);
+      final afterAt = beforeAt;
+      final afterId = beforeId;
+      final rows = await _timed(() {
+        var query = client.from('transactions').select(_transactionColumns);
+        if (afterAt != null && afterId != null) {
+          query = query.or(
+            'occurred_at.lt.$afterAt,'
+            'and(occurred_at.eq.$afterAt,id.lt.$afterId)',
+          );
+        }
+        return query
+            .order('occurred_at', ascending: false)
+            .order('id', ascending: false)
+            .limit(pageSize);
+      });
+      if (rows.isEmpty) break;
 
-      final page = rows
-          .map(
-            (row) => TransactionRecord.fromJson(Map<String, dynamic>.from(row)),
-          )
-          .toList();
-
-      transactions.addAll(page);
-      if (page.length < pageSize) break;
-      from += pageSize;
+      for (final row in rows) {
+        final transaction = TransactionRecord.fromJson(
+          Map<String, dynamic>.from(row),
+        );
+        if (seen.add(transaction.id)) transactions.add(transaction);
+      }
+      final last = Map<String, dynamic>.from(rows.last);
+      beforeAt = _cursorTimestamp(last['occurred_at']);
+      beforeId = last['id'].toString();
     }
 
     return transactions;
+  }
+
+  /// [value] as a filter value that keeps the server's full precision:
+  /// timestamps have microseconds, which a DateTime on the web drops, and a
+  /// cursor that lost them would skip rows sharing the last row's
+  /// millisecond.
+  String _cursorTimestamp(Object? value) {
+    final raw = value?.toString() ?? '';
+    // "+" would need escaping in the query string; UTC can be written "Z".
+    if (raw.endsWith('+00:00')) return '${raw.substring(0, raw.length - 6)}Z';
+    return toSupabaseTimestamp(parseLocalDateTime(raw));
+  }
+
+  /// Runs [request] (a query, which only sends when awaited) and gives up
+  /// after [limit], so a stalled connection fails like an offline one
+  /// instead of hanging the screen.
+  Future<T> _timed<T>(
+    Future<T> Function() request, [
+    Duration limit = readTimeout,
+  ]) {
+    Future<T> run() async => await request();
+    return run().timeout(limit);
+  }
+
+  /// The server's account balances, or null when they can't be had. The
+  /// balances are worked out on the phone without it, so a failure here
+  /// (a timeout on this heavier query, say) mustn't fail the whole refresh.
+  Future<DashboardServerSummary?> _optionalServerSummary(DateTime month) async {
+    try {
+      return await fetchServerSummary(month).timeout(readTimeout);
+    } catch (error, stackTrace) {
+      AppLogger.error('Dashboard summary unavailable', error, stackTrace);
+      return null;
+    }
   }
 
   @override
@@ -1102,13 +1185,18 @@ class MoneyRepository
       return;
     }
     try {
-      await client.rpc(
-        'apply_money_mutation',
-        params: {
-          'p_mutation_id': mutation.id,
-          'p_kind': mutation.kind,
-          'p_payload': mutation.payload,
-        },
+      // A stalled save throws TimeoutException, which the queue treats like
+      // being offline: the change is kept and sent again later.
+      await _timed(
+        () => client.rpc(
+          'apply_money_mutation',
+          params: {
+            'p_mutation_id': mutation.id,
+            'p_kind': mutation.kind,
+            'p_payload': mutation.payload,
+          },
+        ),
+        mutationTimeout,
       );
       _mutationRpcAvailable = true;
     } on PostgrestException catch (error) {

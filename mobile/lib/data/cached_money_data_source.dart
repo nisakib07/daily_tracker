@@ -60,6 +60,10 @@ class CachedMoneyDataSource
       [];
   int _saveCount = 0;
 
+  // The save count when the refresh in flight started: it includes saves
+  // up to this one, and may not include any after.
+  int _refreshSavesIncluded = 0;
+
   Stream<DashboardSnapshot> get snapshots => _snapshotChanges.stream;
 
   Stream<int> get statusChanges => _statusChanges.stream;
@@ -116,6 +120,11 @@ class CachedMoneyDataSource
 
   /// Renames a category on every saved transaction and budget (needs a
   /// connection; not queued), then refreshes so screens show the new name.
+  ///
+  /// Changes waiting to sync are sent first. If any are still waiting (or
+  /// failed), it throws [UnsyncedChangesException] instead: they still use
+  /// the old name, so they would bring it back once they sync (a queued
+  /// budget save would even delete the renamed budget).
   Future<void> renameCategory({
     required CategoryKind kind,
     required String from,
@@ -125,6 +134,9 @@ class CachedMoneyDataSource
     if (source is! CategoryRenamer) {
       throw UnsupportedError('This data source cannot rename categories.');
     }
+    if (await _hasQueuedChanges()) await _drainQueue(refreshAfter: false);
+    final unsynced = _mutationQueue.pendingCount + _mutationQueue.failedCount;
+    if (unsynced > 0) throw UnsyncedChangesException(unsynced);
     await (source as CategoryRenamer).renameCategory(
       kind: kind,
       from: from,
@@ -150,8 +162,10 @@ class CachedMoneyDataSource
   @override
   Future<DashboardSnapshot> fetchDashboard() async {
     await _hydrate();
-    await _mutationQueue.load();
-    _drainQueueInBackground();
+    // A queue that can't be read right now is tried again on the next
+    // call; the data on the server can still be shown meanwhile.
+    final queueLoaded = await _tryLoadQueue();
+    if (queueLoaded) _drainQueueInBackground();
 
     final cached = _snapshot;
     if (cached != null) {
@@ -163,12 +177,38 @@ class CachedMoneyDataSource
     return refresh();
   }
 
-  Future<DashboardSnapshot> refresh() async {
-    final inFlight = _refreshFuture;
-    if (inFlight != null) return inFlight;
+  /// Downloads everything again (pull-to-refresh, Refresh). Changes waiting
+  /// to sync are sent first, so the download includes them.
+  Future<DashboardSnapshot> refresh() {
+    if (_mutationQueue.pendingCount > 0 || _mutationQueue.isDraining) {
+      return _drainQueue(refreshAfter: false).then((_) => _refreshRemote());
+    }
+    return _refreshRemote();
+  }
 
-    final future = _fetchAndStore();
+  Future<DashboardSnapshot> _refreshRemote() async {
+    final inFlight = _refreshFuture;
+    if (inFlight != null) {
+      // Shared only if it started after the latest save. One that started
+      // before may not include that save, and joining it used to leave the
+      // just-saved overlay on top of a snapshot that already had the row,
+      // counting it twice. So let it land, then download again.
+      if (_refreshSavesIncluded >= _saveCount) return inFlight;
+      try {
+        await inFlight;
+      } catch (_) {
+        // Its own caller handles its error; this call downloads again.
+      }
+      if (identical(_refreshFuture, inFlight)) _refreshFuture = null;
+      return _refreshRemote();
+    }
+
+    // Saves made before this point are in what the server returns; ones
+    // made while it downloads may not be.
+    final savesIncluded = _saveCount;
+    final future = _fetchAndStore(savesIncluded);
     _refreshFuture = future;
+    _refreshSavesIncluded = savesIncluded;
     try {
       return await future;
     } finally {
@@ -176,17 +216,17 @@ class CachedMoneyDataSource
     }
   }
 
-  Future<DashboardSnapshot> _fetchAndStore() async {
-    // Saves made before this point are in what the server returns; ones
-    // made while it downloads may not be.
-    final savesIncluded = _saveCount;
+  Future<DashboardSnapshot> _fetchAndStore(int savesIncluded) async {
     try {
       final fresh = await remote.fetchDashboard();
       _snapshot = fresh;
       _savedSinceFetch.removeWhere((saved) => saved.sequence <= savesIncluded);
       _lastSyncedAt = _clock();
       _lastSyncError = null;
-      _needsRemoteRefresh = false;
+      // Saves made while this downloaded may be missing from it, so it's
+      // already out of date: the next fetchDashboard downloads again.
+      _needsRemoteRefresh = _saveCount > savesIncluded;
+      if (_closed) return _withPending(fresh);
       await _persist(fresh);
       _notifyStatus();
       final shown = _withPending(fresh);
@@ -241,6 +281,23 @@ class CachedMoneyDataSource
     }());
   }
 
+  /// Loads the offline queue; false if it can't be read right now (the
+  /// encryption key is unavailable), in which case a later call retries.
+  Future<bool> _tryLoadQueue() async {
+    try {
+      await _mutationQueue.load();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether changes are waiting to sync, or a sync is running.
+  Future<bool> _hasQueuedChanges() async {
+    if (!await _tryLoadQueue()) return false;
+    return _mutationQueue.pendingCount > 0 || _mutationQueue.isDraining;
+  }
+
   Future<void> _hydrate() {
     return _hydrateFuture ??= _readPersistedSnapshot();
   }
@@ -291,19 +348,33 @@ class CachedMoneyDataSource
     // offline-capable queue path.
     final executor = remote as IdempotentMoneyMutationExecutor;
     final mutation = _mutationQueue.create(kind, payload);
-    try {
-      await executor.executeMutation(mutation);
-      _lastMutationQueued = false;
-      // Show it right away; the full refresh that follows runs in the
-      // background and replaces it with the server's own copy.
-      _rememberSaved(mutation);
-      _publish();
-    } catch (error) {
-      if (!isRetryableMutationError(error)) rethrow;
+    if (await _hasQueuedChanges()) {
+      // Older changes are still waiting to sync, so this one goes behind
+      // them and the server gets them in the order they were made. Sent
+      // straight away, it used to be overwritten by an older queued edit of
+      // the same thing, and a loan for a person added offline failed.
       await _mutationQueue.enqueue(mutation);
-      _lastMutationQueued = true;
-      // Show it right away; the refresh that follows will fail offline.
       _publish();
+      await _drainQueue(refreshAfter: false);
+      bool isThis(QueuedMoneyMutation item) => item.id == mutation.id;
+      _lastMutationQueued =
+          _mutationQueue.pendingMutations.any(isThis) ||
+          _mutationQueue.failedMutations.any(isThis);
+    } else {
+      try {
+        await executor.executeMutation(mutation);
+        _lastMutationQueued = false;
+        // Show it right away; the full refresh that follows runs in the
+        // background and replaces it with the server's own copy.
+        _rememberSaved(mutation);
+        _publish();
+      } catch (error) {
+        if (!isRetryableMutationError(error)) rethrow;
+        await _mutationQueue.enqueue(mutation);
+        _lastMutationQueued = true;
+        // Show it right away; the refresh that follows will fail offline.
+        _publish();
+      }
     }
 
     _needsRemoteRefresh = true;
@@ -312,9 +383,13 @@ class CachedMoneyDataSource
 
   void _drainQueueInBackground() => unawaited(_drainQueue());
 
-  Future<void> _drainQueue() async {
+  /// Sends the changes waiting to sync, in order, and stops if the data
+  /// source is closed (signed out). With [refreshAfter], downloads again
+  /// once any were saved.
+  Future<void> _drainQueue({bool refreshAfter = true}) async {
     final executor = remote;
-    if (executor is! IdempotentMoneyMutationExecutor ||
+    if (_closed ||
+        executor is! IdempotentMoneyMutationExecutor ||
         _mutationQueue.pendingCount == 0) {
       return;
     }
@@ -323,10 +398,11 @@ class CachedMoneyDataSource
     try {
       final applied = await _mutationQueue.drain(
         _RememberSaved(mutationExecutor, _rememberSaved),
+        isCancelled: () => _closed,
       );
       if (applied > 0) {
         _needsRemoteRefresh = true;
-        await refresh();
+        if (refreshAfter && !_closed) await _refreshRemote();
       }
     } catch (_) {
       // Truly unexpected errors only; mutation failures are either kept
@@ -486,6 +562,9 @@ class CachedMoneyDataSource
       'adjustment_amount': adjustmentAmount,
       'add_money': addMoney,
       'note': note,
+      // When the adjustment was made, so one saved offline isn't dated at
+      // sync time (used by apply_money_mutation from migration 004 on).
+      'occurred_at': toSupabaseTimestamp(_clock()),
     },
   );
 
@@ -641,11 +720,30 @@ class CachedMoneyDataSource
     payload: {'transaction_id': transactionId},
   );
 
+  /// Stops using this data source (sign-out or another user signing in).
+  /// A sync in progress stops before its next change; what's left stays
+  /// queued on this phone for the next time this user signs in here.
   Future<void> close() async {
     _closed = true;
     await _snapshotChanges.close();
     await _statusChanges.close();
   }
+}
+
+/// Thrown when something can't be done while changes are still waiting to
+/// sync (or failed), such as renaming a category they use.
+class UnsyncedChangesException implements Exception {
+  const UnsyncedChangesException(this.count);
+
+  final int count;
+
+  String get message =>
+      '$count change${count == 1 ? '' : 's'} on this phone '
+      "${count == 1 ? "hasn't" : "haven't"} synced yet. Sync or review "
+      '${count == 1 ? 'it' : 'them'} first, then try again.';
+
+  @override
+  String toString() => 'UnsyncedChangesException: $message';
 }
 
 /// Runs queued mutations through [_inner] and reports each one the server

@@ -1,14 +1,52 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/error_messages.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
 import 'confirm_email_screen.dart';
 import 'forgot_password_screen.dart';
 
+/// The auth calls signing in makes, behind an interface so widget tests can
+/// drive the screen without a live Supabase project.
+abstract interface class SignInAuth {
+  Future<void> signIn({required String email, required String password});
+
+  /// Creates the account. Returns true when its email has to be confirmed
+  /// before it can be used.
+  Future<bool> signUp({required String email, required String password});
+}
+
+class SupabaseSignInAuth implements SignInAuth {
+  const SupabaseSignInAuth();
+
+  GoTrueClient get _auth => Supabase.instance.client.auth;
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    await _auth.signInWithPassword(email: email, password: password);
+  }
+
+  @override
+  Future<bool> signUp({required String email, required String password}) async {
+    final response = await _auth.signUp(email: email, password: password);
+    // No session means the project wants the email confirmed first.
+    return response.session == null;
+  }
+}
+
 class SignInScreen extends StatefulWidget {
-  const SignInScreen({super.key});
+  const SignInScreen({
+    super.key,
+    this.auth = const SupabaseSignInAuth(),
+    this.confirmationAuth = const SupabaseEmailConfirmationAuth(),
+  });
+
+  final SignInAuth auth;
+
+  /// Passed on to [ConfirmEmailScreen].
+  final EmailConfirmationAuth confirmationAuth;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -19,6 +57,7 @@ class _SignInScreenState extends State<SignInScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _showPassword = false;
   String? _error;
 
   @override
@@ -36,36 +75,65 @@ class _SignInScreenState extends State<SignInScreen> {
       _error = null;
     });
 
-    final client = Supabase.instance.client;
+    final email = _emailController.text.trim();
     try {
       if (createAccount) {
-        final email = _emailController.text.trim();
-        final response = await client.auth.signUp(
+        final needsConfirming = await widget.auth.signUp(
           email: email,
           password: _passwordController.text,
         );
-        // No session means the project wants the email confirmed first.
         // Without this nothing appeared after tapping Create account.
-        if (response.session == null && mounted) {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ConfirmEmailScreen(email: email),
-            ),
-          );
+        if (needsConfirming && mounted) {
+          await _confirmEmail(email, codeJustSent: true);
         }
       } else {
-        await client.auth.signInWithPassword(
-          email: _emailController.text.trim(),
+        await widget.auth.signIn(
+          email: email,
           password: _passwordController.text,
         );
       }
+    } on AuthRetryableFetchException catch (error) {
+      // A network failure, which is also an AuthException: its message is
+      // the raw exception text.
+      if (!mounted) return;
+      setState(() => _error = friendlyErrorMessage(error));
     } on AuthException catch (error) {
+      if (!mounted) return;
+      if (!createAccount && _isEmailNotConfirmed(error)) {
+        // Someone who left the confirm screen after signing up used to be
+        // stuck here with "Email not confirmed" and no way to enter the
+        // code or get a new one.
+        await _confirmEmail(email, codeJustSent: false);
+        return;
+      }
       setState(() => _error = error.message);
     } catch (_) {
+      if (!mounted) return;
       setState(() => _error = 'Something went wrong. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _togglePassword() {
+    setState(() => _showPassword = !_showPassword);
+  }
+
+  bool _isEmailNotConfirmed(AuthException error) {
+    return error.code == 'email_not_confirmed' ||
+        error.message.toLowerCase().contains('email not confirmed');
+  }
+
+  Future<void> _confirmEmail(String email, {required bool codeJustSent}) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConfirmEmailScreen(
+          email: email,
+          auth: widget.confirmationAuth,
+          codeJustSent: codeJustSent,
+        ),
+      ),
+    );
   }
 
   @override
@@ -188,12 +256,23 @@ class _SignInScreenState extends State<SignInScreen> {
                                 const SizedBox(height: 12),
                                 TextFormField(
                                   controller: _passwordController,
-                                  obscureText: true,
+                                  obscureText: !_showPassword,
                                   textInputAction: TextInputAction.done,
                                   autofillHints: const [AutofillHints.password],
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: 'Password',
-                                    prefixIcon: Icon(Icons.lock_outline),
+                                    prefixIcon: const Icon(Icons.lock_outline),
+                                    suffixIcon: IconButton(
+                                      tooltip: _showPassword
+                                          ? 'Hide password'
+                                          : 'Show password',
+                                      onPressed: _togglePassword,
+                                      icon: Icon(
+                                        _showPassword
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                      ),
+                                    ),
                                   ),
                                   onFieldSubmitted: (_) =>
                                       _submit(createAccount: false),

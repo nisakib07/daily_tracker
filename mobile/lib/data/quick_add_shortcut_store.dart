@@ -24,6 +24,21 @@ class QuickAddShortcut {
   final String accountId;
   final double? amount;
 
+  /// Whether this shortcut files under [name], ignoring case and spaces the
+  /// way the category list does.
+  bool hasCategory(String name) =>
+      category.trim().toLowerCase() == name.trim().toLowerCase();
+
+  QuickAddShortcut withCategory(String name) {
+    return QuickAddShortcut(
+      id: id,
+      category: name,
+      subCategory: subCategory,
+      accountId: accountId,
+      amount: amount,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'category': category,
@@ -55,6 +70,12 @@ class QuickAddShortcut {
 
 /// Quick-add shortcuts, kept on the phone and synced to the account by
 /// [PreferencesSync].
+///
+/// When a category is renamed, [renameCategory] moves its shortcuts to the
+/// new name. When one is removed, its shortcuts are kept as they are: the
+/// entry form still files them under their own category, shown in its
+/// dropdown, so nothing is quietly saved under another one, and Settings
+/// marks them so they can be edited.
 class QuickAddShortcutStore {
   static const key = 'dmt_quick_add_shortcuts';
 
@@ -107,6 +128,27 @@ class QuickAddShortcutStore {
     final updated = [
       for (final item in current)
         if (item.id == shortcut.id) shortcut else item,
+    ];
+    await prefs.setString(
+      key,
+      jsonEncode(updated.map((item) => item.toJson()).toList()),
+    );
+    await PreferencesSync.instance.localChanged();
+  }
+
+  /// Moves the shortcuts filed under [from] to [to], after that category
+  /// was renamed, so tapping one doesn't keep using the old name.
+  Future<void> renameCategory(String from, String to) async {
+    final renamed = to.trim();
+    if (renamed.isEmpty) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final current = await load();
+    if (!current.any((item) => item.hasCategory(from))) return;
+
+    final updated = [
+      for (final item in current)
+        if (item.hasCategory(from)) item.withCategory(renamed) else item,
     ];
     await prefs.setString(
       key,

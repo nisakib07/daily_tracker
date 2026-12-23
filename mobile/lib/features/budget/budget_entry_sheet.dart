@@ -5,25 +5,12 @@ import '../../core/amount_input.dart';
 import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
 import '../../data/budget_advisor.dart';
+import '../../data/category_store.dart';
 import '../../data/money_repository.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_form_page.dart';
-
-const _defaultBudgetCategories = [
-  'Food',
-  'Transport',
-  'Shopping',
-  'Bills',
-  'Entertainment',
-  'Health',
-  'Education',
-  'Rent',
-  'Charity',
-  'Personal_Care',
-  'Other Expense',
-];
 
 Future<bool?> showBudgetEntrySheet({
   required BuildContext context,
@@ -79,8 +66,9 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
   @override
   void initState() {
     super.initState();
+    // Categories already budgeted or spent this month are always shown, so
+    // no budget is hidden or dropped when its category left the list.
     final set = <String>{
-      ..._defaultBudgetCategories,
       ...widget.categories.where((category) => category.trim().isNotEmpty),
       ...widget.existingBudgets.keys,
       'Uncategorized',
@@ -91,6 +79,32 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
         text: _initialText(widget.existingBudgets[category]),
       );
     }
+    _loadCategories();
+  }
+
+  /// Adds the user's expense categories: Mimi and their own included, and
+  /// removed or renamed built-ins left out, the same list the expense form
+  /// offers.
+  Future<void> _loadCategories() async {
+    List<String> listed;
+    try {
+      listed = await CategoryStore().loadMerged(CategoryKind.expense);
+    } catch (_) {
+      // Without the saved list, offer the built-in categories.
+      listed = defaultExpenseCategories;
+    }
+    if (!mounted) return;
+    setState(() {
+      for (final category in listed) {
+        final exists = _controllers.keys.any(
+          (item) => item.toLowerCase() == category.toLowerCase(),
+        );
+        if (exists) continue;
+        _controllers[category] = TextEditingController();
+        _categories = [..._categories, category];
+      }
+      _categories.sort((a, b) => a.compareTo(b));
+    });
   }
 
   @override
@@ -175,6 +189,14 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
     setState(() => _error = null);
   }
 
+  bool _hasUnsavedChanges() {
+    if (_newCategoryController.text.trim().isNotEmpty) return true;
+    return _controllers.entries.any((entry) {
+      final saved = _initialText(widget.existingBudgets[entry.key]);
+      return entry.value.text.trim() != saved;
+    });
+  }
+
   Future<void> _save() async {
     final values = <String, double>{};
 
@@ -203,8 +225,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not save budgets. ${friendlyErrorMessage(error)}',
       );
@@ -236,8 +260,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () =>
             _error = 'Could not clear budgets. ${friendlyErrorMessage(error)}',
@@ -252,6 +278,8 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
     return AppFormPage(
       title: 'Set Budgets',
       accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       actions: [
         IconButton(
           key: const ValueKey('budget-suggest'),
@@ -382,7 +410,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
             accent: AppTheme.neonCyan,
             saveLabel: 'Save Budgets',
             isSaving: _isSaving || _isSuggesting,
-            onCancel: () => Navigator.of(context).pop(false),
+            onCancel: () => Navigator.of(context).maybePop(false),
             onSave: _save,
           ),
         ],

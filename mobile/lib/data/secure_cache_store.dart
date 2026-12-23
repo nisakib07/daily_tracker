@@ -57,6 +57,11 @@ class SecureDashboardCacheStore implements DashboardCacheStore {
     final encoded = prefs.getString(key);
     if (encoded == null || encoded.isEmpty) return null;
 
+    // Outside the try below on purpose: if the platform key store can't be
+    // read right now (a Keystore hiccup), the stored value is fine and must
+    // not be deleted. The error goes to the caller, and a later read
+    // tries again. Only a value that can't be decrypted is removed.
+    final secretKey = await _loadKey();
     try {
       final envelope = jsonDecode(encoded);
       if (envelope is! Map || envelope['v'] != _version) {
@@ -71,7 +76,7 @@ class SecureDashboardCacheStore implements DashboardCacheStore {
       );
       final clearBytes = await _cipher.decrypt(
         secretBox,
-        secretKey: await _loadKey(),
+        secretKey: secretKey,
         aad: utf8.encode(key),
       );
       return utf8.decode(clearBytes);
@@ -108,14 +113,21 @@ class SecureDashboardCacheStore implements DashboardCacheStore {
     await prefs.remove(key);
   }
 
-  Future<SecretKey> _loadKey() {
+  Future<SecretKey> _loadKey() async {
     final existing = _secretKey;
-    if (existing != null) return Future.value(existing);
+    if (existing != null) return existing;
     // Memoize the in-flight load/create so concurrent read()/write() calls
     // on first run await the same key instead of racing to each generate
     // and persist their own, which would leave one caller silently unable
-    // to decrypt what the other wrote.
-    return _keyFuture ??= _loadOrCreateKey();
+    // to decrypt what the other wrote. A load that fails isn't kept, so the
+    // next call tries again instead of failing for the rest of the session.
+    final future = _keyFuture ??= _loadOrCreateKey();
+    try {
+      return await future;
+    } catch (_) {
+      if (identical(_keyFuture, future)) _keyFuture = null;
+      rethrow;
+    }
   }
 
   Future<SecretKey> _loadOrCreateKey() async {

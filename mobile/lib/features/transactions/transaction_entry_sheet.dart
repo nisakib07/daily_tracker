@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/category_store.dart';
@@ -31,6 +32,7 @@ Future<bool?> showTransactionEntrySheet({
   required TransactionEntryKind kind,
   required List<AccountBalance> accounts,
   MoneyDataSource? dataSource,
+  DateTime? initialDate,
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
@@ -40,11 +42,16 @@ Future<bool?> showTransactionEntrySheet({
           kind: kind,
           accounts: accounts,
           dataSource: dataSource,
+          initialDate: initialDate,
         );
       },
     ),
   );
 }
+
+/// Where the account the last expense or income was saved to is kept, so
+/// the next one starts there. Kept on this phone only.
+const lastEntryAccountKey = 'dmt_last_entry_account_id';
 
 Future<bool?> showEditTransactionSheet({
   required BuildContext context,
@@ -74,11 +81,16 @@ class TransactionEntrySheet extends StatefulWidget {
     required this.kind,
     required this.accounts,
     this.dataSource,
+    this.initialDate,
   });
 
   final TransactionEntryKind kind;
   final List<AccountBalance> accounts;
   final MoneyDataSource? dataSource;
+
+  /// The day the entry starts on, such as the day being viewed on the
+  /// dashboard. Today when not given or when it's a future day.
+  final DateTime? initialDate;
 
   @override
   State<TransactionEntrySheet> createState() => _TransactionEntrySheetState();
@@ -97,6 +109,13 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   DateTime _selectedDate = DateTime.now();
   bool _isSaving = false;
   String? _error;
+
+  // What the form started with, to tell whether leaving would lose
+  // anything the user picked or typed.
+  String? _initialAccountId;
+  String? _initialToAccountId;
+  String? _initialCategory;
+  late DateTime _initialDate;
 
   bool get _isIncome => widget.kind == TransactionEntryKind.income;
   bool get _isExpense => widget.kind == TransactionEntryKind.expense;
@@ -143,6 +162,21 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     if (_isExpense) {
       _loadQuickAddShortcuts();
     }
+    final initialDate = widget.initialDate;
+    // Only an earlier day: today keeps the current time, and a future day
+    // falls back to today.
+    if (initialDate != null &&
+        !DateUtils.isSameDay(initialDate, _selectedDate) &&
+        initialDate.isBefore(_selectedDate)) {
+      _selectedDate = initialDate;
+    }
+    if (!_isTransfer && widget.accounts.length > 1) {
+      _loadLastAccount();
+    }
+    _initialAccountId = _primaryAccountId;
+    _initialToAccountId = _toAccountId;
+    _initialCategory = _category;
+    _initialDate = _selectedDate;
     MimiTime.instance.enabled.addListener(_onMimiTimeChanged);
   }
 
@@ -152,6 +186,15 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  bool _hasUnsavedChanges() {
+    return _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty ||
+        _primaryAccountId != _initialAccountId ||
+        _toAccountId != _initialToAccountId ||
+        _category != _initialCategory ||
+        !DateUtils.isSameDay(_selectedDate, _initialDate);
   }
 
   void _onMimiTimeChanged() {
@@ -172,8 +215,15 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     final categories = await CategoryStore().loadMerged(kind);
     if (!mounted) return;
     setState(() {
+      final untouched = _category == _initialCategory;
       _categories = categories;
-      _category ??= categories.isEmpty ? null : categories.first;
+      // The built-in shown before the list loaded may have been removed or
+      // renamed since. The dropdown's value has to be one of its items, and
+      // saving under the old name would bring that name back.
+      if (!categories.contains(_category)) {
+        _category = categories.isEmpty ? null : categories.first;
+      }
+      if (untouched) _initialCategory = _category;
     });
   }
 
@@ -181,6 +231,36 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     final shortcuts = await QuickAddShortcutStore().load();
     if (!mounted) return;
     setState(() => _quickAddShortcuts = shortcuts);
+  }
+
+  /// Starts on the account the last expense or income was saved to, if it
+  /// still exists, instead of always the first one.
+  Future<void> _loadLastAccount() async {
+    String? saved;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      saved = prefs.getString(lastEntryAccountKey);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || saved == null) return;
+    final exists = widget.accounts.any((item) => item.account.id == saved);
+    // A shortcut or the user may already have picked one.
+    final untouched = _primaryAccountId == _initialAccountId;
+    if (!exists || !untouched) return;
+    setState(() {
+      _primaryAccountId = saved;
+      _initialAccountId = saved;
+    });
+  }
+
+  Future<void> _rememberAccount(String accountId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(lastEntryAccountKey, accountId);
+    } catch (_) {
+      // Only a convenience for next time: the entry itself was saved.
+    }
   }
 
   Future<void> _save() async {
@@ -225,11 +305,14 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
           note: _noteController.text,
         );
       }
+      if (!_isTransfer) await _rememberAccount(_primaryAccountId!);
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(() => _error = 'Could not save. ${friendlyErrorMessage(error)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -262,7 +345,15 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
 
   void _applyShortcut(QuickAddShortcut shortcut) {
     setState(() {
-      if (_categories.contains(shortcut.category)) {
+      // A shortcut always files under its own category. If that category
+      // was removed from the list, it's added back for this entry so the
+      // dropdown shows what will be saved, instead of silently keeping
+      // whatever was selected before.
+      final listed = _categories.where(shortcut.hasCategory);
+      if (listed.isNotEmpty) {
+        _category = listed.first;
+      } else {
+        _categories = [shortcut.category, ..._categories];
         _category = shortcut.category;
       }
       _noteController.text = shortcut.subCategory;
@@ -287,6 +378,8 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     return AppFormPage(
       title: _title,
       accent: _accent,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -301,14 +394,16 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                   children: [
                     AppFormHeader(
                       title: _title,
-                      subtitle: DateFormat(
-                        'EEEE, MMM d',
-                      ).format(DateTime.now()),
+                      subtitle: DateFormat('EEEE, MMM d').format(_selectedDate),
                       icon: _heroIcon,
                       color: _accent,
                     ),
                     const SizedBox(height: 18),
-                    _AmountField(controller: _amountController, color: _accent),
+                    _AmountField(
+                      controller: _amountController,
+                      color: _accent,
+                      autofocus: true,
+                    ),
                     const SizedBox(height: 16),
                     if (widget.accounts.isEmpty)
                       const _NoAccountsNotice()
@@ -411,7 +506,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
               saveLabel: _title,
               isSaving: _isSaving,
               canSave: canSave,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],
@@ -460,6 +555,12 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
   late DateTime _selectedDate;
   bool _isSaving = false;
   String? _error;
+
+  // What the form started with, to tell whether leaving would lose an edit.
+  String? _originalAccountId;
+  String? _originalToAccountId;
+  String? _originalPersonId;
+  String? _originalCategory;
 
   TransactionRecord get _transaction => widget.transaction;
   bool get _isTransfer => _transaction.type == 'transfer';
@@ -559,6 +660,10 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
       _categories = _withCurrentCategory(_defaultCategoryList);
       _loadCategories();
     }
+    _originalAccountId = _accountId;
+    _originalToAccountId = _toAccountId;
+    _originalPersonId = _personId;
+    _originalCategory = _category;
   }
 
   @override
@@ -566,6 +671,16 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  bool _hasUnsavedChanges() {
+    return _amountController.text != _amountText(_transaction.amount) ||
+        _noteController.text != (_transaction.note ?? '') ||
+        _accountId != _originalAccountId ||
+        _toAccountId != _originalToAccountId ||
+        _personId != _originalPersonId ||
+        _category != _originalCategory ||
+        !DateUtils.isSameDay(_selectedDate, _transaction.displayDate);
   }
 
   List<String> get _defaultCategoryList {
@@ -590,7 +705,17 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
         : CategoryKind.expense;
     final categories = await CategoryStore().loadMerged(kind);
     if (!mounted) return;
-    setState(() => _categories = _withCurrentCategory(categories));
+    setState(() {
+      final untouched = _category == _originalCategory;
+      // A transaction saved without a category starts on the first one in
+      // the user's list, not on a built-in they may have removed. One saved
+      // with a category keeps it, even if it's no longer in the list.
+      if (_transaction.category == null && !categories.contains(_category)) {
+        _category = categories.isEmpty ? null : categories.first;
+      }
+      if (untouched) _originalCategory = _category;
+      _categories = _withCurrentCategory(categories);
+    });
   }
 
   Future<void> _save() async {
@@ -627,8 +752,10 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not save changes. ${friendlyErrorMessage(error)}',
       );
@@ -671,6 +798,8 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
     return AppFormPage(
       title: 'Edit Transaction',
       accent: _accent,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -792,7 +921,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
               saveLabel: 'Save Changes',
               isSaving: _isSaving,
               canSave: canSave,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],
@@ -882,10 +1011,18 @@ class _TypePill extends StatelessWidget {
 }
 
 class _AmountField extends StatelessWidget {
-  const _AmountField({required this.controller, required this.color});
+  const _AmountField({
+    required this.controller,
+    required this.color,
+    this.autofocus = false,
+  });
 
   final TextEditingController controller;
   final Color color;
+
+  /// Opens the keyboard on the amount, the first thing typed in a new
+  /// entry. Off when editing, where the amount is usually left alone.
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -902,6 +1039,7 @@ class _AmountField extends StatelessWidget {
           ),
           child: TextFormField(
             controller: controller,
+            autofocus: autofocus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textInputAction: TextInputAction.next,
             style: Theme.of(
