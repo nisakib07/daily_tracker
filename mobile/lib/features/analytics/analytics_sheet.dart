@@ -2038,26 +2038,8 @@ List<_Insight> _generateInsights({
     }
   }
 
-  final totalInvested = snapshot.transactions
-      .where((transaction) => transaction.type == 'invest')
-      .fold<double>(0, (total, transaction) => total + transaction.amount);
-  final totalReturned = snapshot.transactions
-      .where((transaction) => transaction.type == 'invest_return')
-      .fold<double>(0, (total, transaction) => total + transaction.amount);
-  if (totalInvested > 0) {
-    final net = totalReturned - totalInvested;
-    final roi = (net / totalInvested) * 100;
-    insights.add(
-      _Insight(
-        title: 'Investment portfolio',
-        description:
-            '${net >= 0 ? 'Profit' : 'Loss'} ${formatMoney(net.abs())}, ROI ${roi.toStringAsFixed(1)}%.',
-        icon: Icons.business_center_outlined,
-        color: net >= 0 ? AppTheme.neonEmerald : AppTheme.neonCyan,
-        priority: 9.5,
-      ),
-    );
-  }
+  final investmentInsight = _investmentInsight(snapshot);
+  if (investmentInsight != null) insights.add(investmentInsight);
 
   if (dailyAverage > 0 && lastMonthExpense > 0) {
     final now = DateTime.now();
@@ -2079,6 +2061,77 @@ List<_Insight> _generateInsights({
 
   insights.sort((a, b) => b.priority.compareTo(a.priority));
   return insights.take(4).toList();
+}
+
+/// Money in an active investment is still invested (there's no current
+/// value to compare it with), so only closed investments have a profit or
+/// loss; every active one used to read as a 100% loss. Ranked below the
+/// month's spending signals so it doesn't take their slot every month.
+_Insight? _investmentInsight(DashboardSnapshot snapshot) {
+  final statusById = {
+    for (final investment in snapshot.investments)
+      investment.id: investment.status,
+  };
+  final investedById = <String, double>{};
+  final returnedById = <String, double>{};
+  for (final transaction in snapshot.transactions) {
+    final id = transaction.investmentId;
+    if (id == null) continue;
+    if (transaction.type == 'invest') {
+      investedById[id] = (investedById[id] ?? 0) + transaction.amount;
+    } else if (transaction.type == 'invest_return') {
+      returnedById[id] = (returnedById[id] ?? 0) + transaction.amount;
+    }
+  }
+
+  var closedInvested = 0.0;
+  var closedReturned = 0.0;
+  var activeInvested = 0.0;
+  var activeReturned = 0.0;
+  var stillInvested = 0.0;
+  for (final id in {...investedById.keys, ...returnedById.keys}) {
+    final invested = investedById[id] ?? 0.0;
+    final returned = returnedById[id] ?? 0.0;
+    final status = statusById[id];
+    if (status != null && status != 'active') {
+      closedInvested += invested;
+      closedReturned += returned;
+    } else {
+      activeInvested += invested;
+      activeReturned += returned;
+      if (invested > returned) stillInvested += invested - returned;
+    }
+  }
+
+  if (closedInvested > 0 || closedReturned > 0) {
+    final net = closedReturned - closedInvested;
+    final roi = closedInvested > 0 ? (net / closedInvested) * 100 : 0.0;
+    final result = net >= 0 ? 'Profit' : 'Loss';
+    final amount = formatMoney(net.abs());
+    final roiText = roi.toStringAsFixed(1);
+    final closedNote = '$result $amount on closed ones, ROI $roiText%.';
+    final still = formatMoney(stillInvested);
+    return _Insight(
+      title: 'Investment portfolio',
+      description: stillInvested > 0
+          ? '$closedNote $still is still invested.'
+          : closedNote,
+      icon: Icons.business_center_outlined,
+      color: net >= 0 ? AppTheme.neonEmerald : AppTheme.neonCyan,
+      priority: 6,
+    );
+  }
+  if (activeInvested <= 0) return null;
+
+  final investedText = formatMoney(activeInvested);
+  final returnedText = formatMoney(activeReturned);
+  return _Insight(
+    title: 'Investment portfolio',
+    description: 'Invested $investedText, $returnedText returned so far.',
+    icon: Icons.business_center_outlined,
+    color: AppTheme.neonCyan,
+    priority: 6,
+  );
 }
 
 /// Real income only: balance adjustments change a balance but aren't money

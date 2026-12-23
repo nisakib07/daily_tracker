@@ -4438,7 +4438,7 @@ class _InvestmentsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cards = _investmentCards(snapshot);
-    final summary = _InvestmentPortfolioSummary.fromSnapshot(snapshot);
+    final summary = _InvestmentPortfolioSummary.fromCards(cards);
 
     if (snapshot.investments.isEmpty) {
       return _EmptyInvestmentState(onNewInvestment: onNewInvestment);
@@ -4513,11 +4513,27 @@ class _InvestmentSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final profit = summary.netProfitLoss >= 0;
-    final hasInvestments = summary.totalInvested > 0;
-    final color = hasInvestments
+    // Profit or loss only exists once an investment is closed. Until then
+    // the headline is the money still invested, never a loss.
+    final realized = summary.closedCount > 0;
+    final profit = summary.realizedProfitLoss >= 0;
+    final color = realized
         ? (profit ? AppTheme.neonEmerald : AppTheme.neonRose)
         : AppTheme.neonCyan;
+    final plural = summary.closedCount == 1 ? '' : 's';
+    final closed = '${summary.closedCount} closed investment$plural';
+    final stillInvested = formatMoney(summary.stillInvested);
+    final note = !realized
+        ? 'Profit or loss shows once an investment is closed.'
+        : summary.activeCount > 0
+        ? 'From $closed. $stillInvested is still invested.'
+        : 'From $closed.';
+    final realizedAmount = formatMoney(summary.realizedProfitLoss.abs());
+    final headline = realized
+        ? '${profit ? '+' : '-'}$realizedAmount'
+        : stillInvested;
+    final roiValue = summary.realizedRoi.toStringAsFixed(1);
+    final roiLabel = '${profit ? '+' : ''}$roiValue% ROI';
 
     return Card(
       key: const ValueKey('investment-summary-card'),
@@ -4545,7 +4561,7 @@ class _InvestmentSummaryCard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              'NET PROFIT / LOSS',
+              realized ? 'REALIZED PROFIT / LOSS' : 'STILL INVESTED',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 letterSpacing: 0.6,
@@ -4561,15 +4577,14 @@ class _InvestmentSummaryCard extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      hasInvestments
-                          ? '${profit ? '+' : '-'}${formatMoney(summary.netProfitLoss.abs())}'
-                          : formatMoney(0),
+                      headline,
+                      key: const ValueKey('investment-summary-headline'),
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(color: color, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ),
-                if (hasInvestments) ...[
+                if (realized && summary.realizedInvested > 0) ...[
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -4581,7 +4596,7 @@ class _InvestmentSummaryCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      '${profit ? '+' : ''}${summary.roi.toStringAsFixed(1)}% ROI',
+                      roiLabel,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: color,
                         fontWeight: FontWeight.w900,
@@ -4590,6 +4605,13 @@ class _InvestmentSummaryCard extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              note,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 14),
             Row(
@@ -4678,13 +4700,38 @@ class _InvestmentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = card.investment.status == 'active';
+    final active = card.active;
     final profit = card.profitLoss >= 0;
     final accent = active
         ? AppTheme.neonCyan
         : profit
         ? AppTheme.neonEmerald
         : AppTheme.neonRose;
+    // An active investment's money is still invested, not lost, so it shows
+    // what's still in and what has come back instead of a profit or loss.
+    final thirdLabel = active ? 'Still invested' : 'P/L';
+    final thirdValue = active
+        ? formatMoney(card.stillInvested)
+        : '${profit ? '+' : '-'}${formatMoney(card.profitLoss.abs())}';
+    final thirdColor = active
+        ? AppTheme.neonViolet
+        : profit
+        ? AppTheme.neonEmerald
+        : AppTheme.neonRose;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final String footnote;
+    final Color footnoteColor;
+    if (card.totalInvested <= 0) {
+      footnote = 'No funds yet';
+      footnoteColor = muted;
+    } else if (active) {
+      final returned = (card.totalReturns / card.totalInvested) * 100;
+      footnote = '${returned.toStringAsFixed(1)}% returned so far';
+      footnoteColor = muted;
+    } else {
+      footnote = '${profit ? '+' : ''}${card.roi.toStringAsFixed(1)}% ROI';
+      footnoteColor = profit ? AppTheme.neonEmerald : AppTheme.neonRose;
+    }
 
     return Card(
       elevation: 10,
@@ -4794,10 +4841,9 @@ class _InvestmentTile extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _MiniInvestmentValue(
-                    label: 'P/L',
-                    value:
-                        '${profit ? '+' : '-'}${formatMoney(card.profitLoss.abs())}',
-                    color: profit ? AppTheme.neonEmerald : AppTheme.neonRose,
+                    label: thirdLabel,
+                    value: thirdValue,
+                    color: thirdColor,
                   ),
                 ),
               ],
@@ -4806,11 +4852,9 @@ class _InvestmentTile extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: Text(
-                card.totalInvested > 0
-                    ? '${profit ? '+' : ''}${card.roi.toStringAsFixed(1)}% ROI'
-                    : 'No funds yet',
+                footnote,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: profit ? AppTheme.neonEmerald : AppTheme.neonRose,
+                  color: footnoteColor,
                   fontWeight: FontWeight.w900,
                 ),
               ),
@@ -4927,38 +4971,69 @@ class _MiniInvestmentValue extends StatelessWidget {
   }
 }
 
+/// The Investments tab's headline figures. Money in an active investment is
+/// still invested, not lost (there's no current value to compare with), so
+/// profit/loss and ROI come from closed investments only.
 class _InvestmentPortfolioSummary {
   const _InvestmentPortfolioSummary({
     required this.activeCount,
+    required this.closedCount,
     required this.totalInvested,
     required this.totalReturns,
-    required this.netProfitLoss,
-    required this.roi,
+    required this.stillInvested,
+    required this.realizedInvested,
+    required this.realizedProfitLoss,
+    required this.realizedRoi,
   });
 
   final int activeCount;
+  final int closedCount;
   final double totalInvested;
   final double totalReturns;
-  final double netProfitLoss;
-  final double roi;
 
-  factory _InvestmentPortfolioSummary.fromSnapshot(DashboardSnapshot snapshot) {
-    final totalInvested = snapshot.transactions
-        .where((transaction) => transaction.type == 'invest')
-        .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final totalReturns = snapshot.transactions
-        .where((transaction) => transaction.type == 'invest_return')
-        .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final netProfitLoss = totalReturns - totalInvested;
+  /// Put into active investments and not back yet.
+  final double stillInvested;
+
+  /// Put into the closed investments.
+  final double realizedInvested;
+
+  /// Returned minus invested, over the closed investments.
+  final double realizedProfitLoss;
+  final double realizedRoi;
+
+  factory _InvestmentPortfolioSummary.fromCards(
+    List<_InvestmentCardData> cards,
+  ) {
+    var activeCount = 0;
+    var closedCount = 0;
+    var totalInvested = 0.0;
+    var totalReturns = 0.0;
+    var stillInvested = 0.0;
+    var closedInvested = 0.0;
+    var closedReturns = 0.0;
+    for (final card in cards) {
+      totalInvested += card.totalInvested;
+      totalReturns += card.totalReturns;
+      if (card.active) {
+        activeCount++;
+        stillInvested += card.stillInvested;
+      } else {
+        closedCount++;
+        closedInvested += card.totalInvested;
+        closedReturns += card.totalReturns;
+      }
+    }
+    final realized = closedReturns - closedInvested;
 
     return _InvestmentPortfolioSummary(
-      activeCount: snapshot.investments
-          .where((investment) => investment.status == 'active')
-          .length,
+      activeCount: activeCount,
+      closedCount: closedCount,
       totalInvested: totalInvested,
       totalReturns: totalReturns,
-      netProfitLoss: netProfitLoss,
-      roi: totalInvested > 0 ? (netProfitLoss / totalInvested) * 100 : 0,
+      stillInvested: stillInvested,
+      realizedInvested: closedInvested,
+      realizedProfitLoss: realized,
+      realizedRoi: closedInvested > 0 ? (realized / closedInvested) * 100 : 0,
     );
   }
 }
@@ -4968,15 +5043,29 @@ class _InvestmentCardData {
     required this.investment,
     required this.totalInvested,
     required this.totalReturns,
-    required this.profitLoss,
-    required this.roi,
   });
 
   final Investment investment;
   final double totalInvested;
   final double totalReturns;
-  final double profitLoss;
-  final double roi;
+
+  bool get active => investment.status == 'active';
+
+  /// Put in and not back yet. For an active investment this is money still
+  /// invested, not a loss.
+  double get stillInvested {
+    final left = totalInvested - totalReturns;
+    return left > 0 ? left : 0;
+  }
+
+  /// Returned minus invested. Only a real profit or loss once the
+  /// investment is closed.
+  double get profitLoss => totalReturns - totalInvested;
+
+  double get roi {
+    if (totalInvested <= 0) return 0;
+    return (profitLoss / totalInvested) * 100;
+  }
 }
 
 List<_InvestmentCardData> _investmentCards(DashboardSnapshot snapshot) {
@@ -4990,14 +5079,11 @@ List<_InvestmentCardData> _investmentCards(DashboardSnapshot snapshot) {
     final totalReturns = transactions
         .where((transaction) => transaction.type == 'invest_return')
         .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final profitLoss = totalReturns - totalInvested;
 
     return _InvestmentCardData(
       investment: investment,
       totalInvested: totalInvested,
       totalReturns: totalReturns,
-      profitLoss: profitLoss,
-      roi: totalInvested > 0 ? (profitLoss / totalInvested) * 100 : 0,
     );
   }).toList();
 
