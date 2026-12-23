@@ -982,6 +982,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     final action = await showModalBottomSheet<_QuickAction>(
       context: sheetContext,
       useSafeArea: true,
+      // Its own height, not the default cap of 9/16 of the screen, which
+      // cut off New Investment on a 568pt-tall phone.
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
         return _QuickActionsSheet(
@@ -5693,7 +5696,9 @@ class _QuickActionsSheet extends StatelessWidget {
             ),
             child: SafeArea(
               top: false,
-              child: Padding(
+              // Scrolls when even the full height is too short (a phone
+              // held sideways).
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

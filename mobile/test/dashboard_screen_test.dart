@@ -510,6 +510,34 @@ void main() {
     expect(find.text('New Investment'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('every Quick action fits on a small phone', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: DashboardScreen(
+          user: _user,
+          snapshotLoader: () async => _snapshot,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Quick actions'));
+    await tester.pumpAndSettle();
+
+    // On screen and tappable, not cut off by the sheet's height.
+    const labels = ['Money In', 'Money Out', 'Transfer', 'New Investment'];
+    for (final label in labels) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _pumpDashboard(

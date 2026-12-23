@@ -57,6 +57,9 @@ Future<void> _expectReadable(
   required Color fill,
 }) async {
   final gesture = await tester.startGesture(tester.getCenter(tile));
+  // The first move only gets the drag past the touch slop: Dismissible
+  // starts dragging from there, so it doesn't move the row.
+  await gesture.moveBy(Offset(drag.dx.sign * 20, 0));
   await gesture.moveBy(drag);
   await tester.pump();
 

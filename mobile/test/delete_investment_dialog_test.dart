@@ -70,7 +70,9 @@ Future<void> _openDeleteDialog(
   }
   await tester.pumpAndSettle();
 
-  final menu = find.byTooltip('Investment actions').first;
+  // Not .first: that throws while the row hasn't been built yet (below the
+  // fold on a small phone) instead of letting the scroll find it.
+  final menu = find.byTooltip('Investment actions');
   await _scrollTo(tester, menu);
   await tester.tap(menu);
   await tester.pumpAndSettle();
