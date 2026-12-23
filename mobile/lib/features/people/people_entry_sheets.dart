@@ -104,6 +104,12 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
     super.dispose();
   }
 
+  bool _hasUnsavedChanges() {
+    return _nameController.text.trim().isNotEmpty ||
+        _phoneController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -122,8 +128,10 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () => _error = 'Could not add person. ${friendlyErrorMessage(error)}',
       );
@@ -137,6 +145,8 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
     return AppFormPage(
       title: 'Add Person',
       accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -208,7 +218,7 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
               accent: AppTheme.neonCyan,
               saveLabel: 'Add Person',
               isSaving: _isSaving,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],
@@ -252,6 +262,12 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
     super.dispose();
   }
 
+  bool _hasUnsavedChanges() {
+    return _nameController.text != widget.person.name ||
+        _phoneController.text != (widget.person.phone ?? '') ||
+        _noteController.text != (widget.person.note ?? '');
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -271,8 +287,10 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(
         () =>
             _error = 'Could not update person. ${friendlyErrorMessage(error)}',
@@ -287,6 +305,8 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
     return AppFormPage(
       title: 'Edit Person',
       accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -358,7 +378,7 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
               accent: AppTheme.neonCyan,
               saveLabel: 'Save Changes',
               isSaving: _isSaving,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],
@@ -404,6 +424,12 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
   bool _isSaving = false;
   String? _error;
 
+  // What the form started with, to tell whether leaving would lose
+  // anything the user picked or typed.
+  String? _initialAccountId;
+  String? _initialPersonId;
+  late DateTime _initialDate;
+
   @override
   void initState() {
     super.initState();
@@ -411,10 +437,15 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
       _accountId = widget.accounts.first.account.id;
     }
     _personId = widget.initialPersonId;
-    if (!widget.people.any((person) => person.id == _personId) &&
-        widget.people.isNotEmpty) {
-      _personId = widget.people.first.id;
+    // Without a person to start on, the user picks one: guessing the first
+    // name alphabetically filed loans against the wrong person. With only
+    // one person there's nothing to choose.
+    if (!widget.people.any((person) => person.id == _personId)) {
+      _personId = widget.people.length == 1 ? widget.people.single.id : null;
     }
+    _initialAccountId = _accountId;
+    _initialPersonId = _personId;
+    _initialDate = _selectedDate;
   }
 
   @override
@@ -422,6 +453,14 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  bool _hasUnsavedChanges() {
+    return _amountController.text.trim().isNotEmpty ||
+        _noteController.text.trim().isNotEmpty ||
+        _accountId != _initialAccountId ||
+        _personId != _initialPersonId ||
+        !DateUtils.isSameDay(_selectedDate, _initialDate);
   }
 
   String get _type => switch (widget.action) {
@@ -537,8 +576,10 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
+      if (!mounted) return;
       setState(() => _error = error.message);
     } catch (error) {
+      if (!mounted) return;
       setState(() => _error = 'Could not save. ${friendlyErrorMessage(error)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -564,6 +605,8 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
     return AppFormPage(
       title: _title,
       accent: _color,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
         key: _formKey,
         child: Column(
@@ -716,7 +759,7 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
               saveLabel: _title,
               isSaving: _isSaving,
               canSave: widget.accounts.isNotEmpty && widget.people.isNotEmpty,
-              onCancel: () => Navigator.of(context).pop(false),
+              onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
             ),
           ],

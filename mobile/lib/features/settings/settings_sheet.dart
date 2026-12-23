@@ -280,12 +280,20 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   Future<void> _delete(CategoryKind kind, String category) async {
     if (_updatingKinds.contains(kind)) return;
+    final shortcuts = kind == CategoryKind.expense
+        ? _quickAddShortcuts.where((item) => item.hasCategory(category)).length
+        : 0;
+    final shortcutNote = switch (shortcuts) {
+      0 => '',
+      1 => ' So does the quick add shortcut that uses it.',
+      _ => ' So do the $shortcuts quick add shortcuts that use it.',
+    };
     final confirmed = await showAppDestructiveConfirmation(
       context: context,
       title: 'Delete Category?',
       message:
           'Remove "$category" from the list? Transactions already saved '
-          'with it keep it.',
+          'with it keep it.$shortcutNote',
       confirmLabel: 'Delete Category',
       icon: Icons.label_off_outlined,
     );
@@ -335,6 +343,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       // the server has the new name.
       await source?.renameCategory(kind: kind, from: category, to: renamed);
       await _store.renameCategory(kind, category, renamed);
+      if (kind == CategoryKind.expense) {
+        // Otherwise its shortcuts would keep filing under the old name.
+        await _quickAddStore.renameCategory(category, renamed);
+      }
       await _load();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -676,6 +688,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                           const SizedBox(height: 14),
                           _QuickAddSettingsSection(
                             accounts: widget.accounts,
+                            categories: _expenseCategories,
                             shortcuts: _quickAddShortcuts,
                             isUpdating: _isUpdatingQuickAdd,
                             onAdd: _addQuickAddShortcut,
@@ -1115,7 +1128,7 @@ class _SecurityToggleRow extends StatelessWidget {
         ? AppTheme.neonViolet
         : Theme.of(context).colorScheme.onSurfaceVariant;
 
-    return Row(
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -1149,6 +1162,9 @@ class _SecurityToggleRow extends StatelessWidget {
         ),
       ],
     );
+    // A screen reader announces the row as one control, "App lock, <what it
+    // does>, switch, off", instead of a bare switch with no name.
+    return MergeSemantics(child: row);
   }
 }
 
@@ -1522,6 +1538,7 @@ class _RenameCategoryDialogState extends State<_RenameCategoryDialog> {
 class _QuickAddSettingsSection extends StatefulWidget {
   const _QuickAddSettingsSection({
     required this.accounts,
+    required this.categories,
     required this.shortcuts,
     required this.isUpdating,
     required this.onAdd,
@@ -1530,6 +1547,10 @@ class _QuickAddSettingsSection extends StatefulWidget {
   });
 
   final List<AccountBalance> accounts;
+
+  /// The expense category list, kept by the settings page so renaming or
+  /// removing a category above shows here at once.
+  final List<String> categories;
   final List<QuickAddShortcut> shortcuts;
   final bool isUpdating;
   final Future<void> Function({
@@ -1552,7 +1573,6 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
 
   final _subCategoryController = TextEditingController();
   final _amountController = TextEditingController();
-  List<String> _categories = const [];
   String? _category;
   String? _accountId;
   String? _formError;
@@ -1560,13 +1580,27 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
 
   bool get _isEditing => _editingId != null;
 
+  /// The category list, plus the category of the shortcut being edited
+  /// when it's no longer in it, so the dropdown can still show it.
+  List<String> get _categories {
+    final category = _category;
+    if (category == null || widget.categories.contains(category)) {
+      return widget.categories;
+    }
+    return [category, ...widget.categories];
+  }
+
+  String? get _firstCategory {
+    return widget.categories.isEmpty ? null : widget.categories.first;
+  }
+
   @override
   void initState() {
     super.initState();
     _accountId = widget.accounts.isEmpty
         ? null
         : widget.accounts.first.account.id;
-    _loadCategories();
+    _category = _firstCategory;
   }
 
   @override
@@ -1580,6 +1614,11 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
           ? null
           : widget.accounts.first.account.id;
     }
+    // A category renamed or removed above: a new shortcut mustn't be saved
+    // under a name that's no longer in the list.
+    if (!_isEditing && !widget.categories.contains(_category)) {
+      _category = _firstCategory;
+    }
   }
 
   @override
@@ -1587,15 +1626,6 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
     _subCategoryController.dispose();
     _amountController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadCategories() async {
-    final categories = await CategoryStore().loadMerged(CategoryKind.expense);
-    if (!mounted) return;
-    setState(() {
-      _categories = categories;
-      _category ??= categories.isEmpty ? null : categories.first;
-    });
   }
 
   void _startEdit(QuickAddShortcut shortcut) {
@@ -1606,9 +1636,6 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
       _amountController.text = shortcut.amount == null
           ? ''
           : _amountInputText(shortcut.amount!);
-      if (!_categories.contains(shortcut.category)) {
-        _categories = [shortcut.category, ..._categories];
-      }
       _category = shortcut.category;
       _accountId =
           widget.accounts.any((item) => item.account.id == shortcut.accountId)
@@ -1623,7 +1650,7 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
       _formError = null;
       _subCategoryController.clear();
       _amountController.clear();
-      _category = _categories.isEmpty ? null : _categories.first;
+      _category = _firstCategory;
       _accountId = widget.accounts.isEmpty
           ? null
           : widget.accounts.first.account.id;
@@ -1889,6 +1916,7 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
                     final accountName = match.isEmpty
                         ? 'Unknown account'
                         : match.first.account.name;
+                    final listed = widget.categories.any(shortcut.hasCategory);
                     final isEditingThis = _editingId == shortcut.id;
                     return Padding(
                       key: ValueKey('settings-quick-add-item-${shortcut.id}'),
@@ -1928,7 +1956,9 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
                                   ),
                                   Text(
                                     [
-                                      shortcut.category,
+                                      listed
+                                          ? shortcut.category
+                                          : '${shortcut.category} (removed)',
                                       accountName,
                                       if (shortcut.amount != null)
                                         formatMoney(shortcut.amount!),
