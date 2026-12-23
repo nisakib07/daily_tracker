@@ -47,6 +47,18 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # TEMPORARY: reports how pub resolved pubspec.lock on this Flutter
+      # release, so the lockfile can be committed. Remove with that commit.
+      - name: Show lockfile changes
+        run: |
+          git diff -- pubspec.lock | tee "$RUNNER_TEMP/lock.diff"
+          base64 -w0 "$RUNNER_TEMP/lock.diff" | fold -w 3000 > "$RUNNER_TEMP/lock.b64"
+          n=0
+          while IFS= read -r part || [ -n "$part" ]; do
+            n=$((n + 1))
+            echo "::notice title=pubspec.lock diff part $n::$part"
+          done < "$RUNNER_TEMP/lock.b64"
+
       - name: Format check
         # Shows what the formatter would change, not only which files.
         run: dart format . && git diff --exit-code -- '*.dart'
