@@ -173,7 +173,12 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     if (!mounted) return;
     setState(() {
       _categories = categories;
-      _category ??= categories.isEmpty ? null : categories.first;
+      // The built-in shown before the list loaded may have been removed or
+      // renamed since. The dropdown's value has to be one of its items, and
+      // saving under the old name would bring that name back.
+      if (!categories.contains(_category)) {
+        _category = categories.isEmpty ? null : categories.first;
+      }
     });
   }
 
@@ -262,7 +267,15 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
 
   void _applyShortcut(QuickAddShortcut shortcut) {
     setState(() {
-      if (_categories.contains(shortcut.category)) {
+      // A shortcut always files under its own category. If that category
+      // was removed from the list, it's added back for this entry so the
+      // dropdown shows what will be saved, instead of silently keeping
+      // whatever was selected before.
+      final listed = _categories.where(shortcut.hasCategory);
+      if (listed.isNotEmpty) {
+        _category = listed.first;
+      } else {
+        _categories = [shortcut.category, ..._categories];
         _category = shortcut.category;
       }
       _noteController.text = shortcut.subCategory;
@@ -590,7 +603,15 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
         : CategoryKind.expense;
     final categories = await CategoryStore().loadMerged(kind);
     if (!mounted) return;
-    setState(() => _categories = _withCurrentCategory(categories));
+    setState(() {
+      // A transaction saved without a category starts on the first one in
+      // the user's list, not on a built-in they may have removed. One saved
+      // with a category keeps it, even if it's no longer in the list.
+      if (_transaction.category == null && !categories.contains(_category)) {
+        _category = categories.isEmpty ? null : categories.first;
+      }
+      _categories = _withCurrentCategory(categories);
+    });
   }
 
   Future<void> _save() async {
