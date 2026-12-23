@@ -1421,7 +1421,7 @@ class _AnalyticsData {
       thisMonthExpense: thisMonthExpense,
       lastMonthExpense: lastMonthExpense,
       categoryRows: categoryRows,
-      dailyAverage: dailyAverage,
+      now: now,
     );
     final cashFlowForecast = _calculateCashFlowForecast(
       transactions: snapshot.transactions,
@@ -1952,7 +1952,7 @@ List<_Insight> _generateInsights({
   required double thisMonthExpense,
   required double lastMonthExpense,
   required List<_CategorySpend> categoryRows,
-  required double dailyAverage,
+  required DateTime now,
 }) {
   final insights = <_Insight>[];
 
@@ -2010,26 +2010,46 @@ List<_Insight> _generateInsights({
     }
   }
 
-  if (lastMonthExpense > 0) {
+  // Like for like: this month so far against the same days of last month.
+  // Comparing a partial month with the whole of last month praised
+  // "Spending down" for most of every month.
+  final lastMonth = DateTime(now.year, now.month - 1);
+  final lastMonthDays = DateUtils.getDaysInMonth(
+    lastMonth.year,
+    lastMonth.month,
+  );
+  final daysSoFar = now.day > lastMonthDays ? lastMonthDays : now.day;
+  var lastMonthToDate = 0.0;
+  for (final transaction in lastMonthTx) {
+    if (!transaction.countsAsExpense) continue;
+    final date = transaction.displayDate;
+    final day = (date.isUtc ? date.toLocal() : date).day;
+    if (day <= daysSoFar) lastMonthToDate += transaction.amount;
+  }
+  final period = daysSoFar == 1 ? 'on the 1st' : 'in the first $daysSoFar days';
+
+  var spendingDown = false;
+  if (lastMonthToDate > 0) {
     final change =
-        ((thisMonthExpense - lastMonthExpense) / lastMonthExpense) * 100;
+        ((thisMonthExpense - lastMonthToDate) / lastMonthToDate) * 100;
     if (change > 20) {
+      final amount = formatMoney(thisMonthExpense - lastMonthToDate);
       insights.add(
         _Insight(
           title: 'Spending up ${change.round()}%',
-          description:
-              'This month is ${formatMoney(thisMonthExpense - lastMonthExpense)} higher than last month.',
+          description: '$amount more than $period of last month.',
           icon: Icons.trending_up,
           color: AppTheme.neonAmber,
           priority: 7,
         ),
       );
     } else if (change < -20) {
+      spendingDown = true;
+      final amount = formatMoney(lastMonthToDate - thisMonthExpense);
       insights.add(
         _Insight(
           title: 'Spending down ${change.abs().round()}%',
-          description:
-              'You spent ${formatMoney(lastMonthExpense - thisMonthExpense)} less than last month.',
+          description: '$amount less than $period of last month.',
           icon: Icons.trending_down,
           color: AppTheme.neonEmerald,
           priority: 7,
@@ -2041,16 +2061,19 @@ List<_Insight> _generateInsights({
   final investmentInsight = _investmentInsight(snapshot);
   if (investmentInsight != null) insights.add(investmentInsight);
 
-  if (dailyAverage > 0 && lastMonthExpense > 0) {
-    final now = DateTime.now();
-    final projected =
-        dailyAverage * DateUtils.getDaysInMonth(now.year, now.month);
+  // Month-end projection: spent so far, plus what last month spent in the
+  // days still to come. A daily rate from this month alone exploded early
+  // on (rent on the 1st times 31 days). Held back for the first week, and
+  // never shown next to "Spending down".
+  if (!spendingDown && now.day >= 7 && lastMonthExpense > 0) {
+    final projected = thisMonthExpense + (lastMonthExpense - lastMonthToDate);
     if (projected > lastMonthExpense * 1.2) {
       insights.add(
         _Insight(
           title: 'Projected to exceed last month',
           description:
-              'At this pace, month-end spend may reach ${formatMoney(projected)}.',
+              'If the rest of the month goes like last month, spending '
+              'will reach about ${formatMoney(projected)}.',
           icon: Icons.lightbulb_outline,
           color: AppTheme.neonAmber,
           priority: 5,
