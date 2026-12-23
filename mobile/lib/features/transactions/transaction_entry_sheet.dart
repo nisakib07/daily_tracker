@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/category_store.dart';
@@ -31,6 +32,7 @@ Future<bool?> showTransactionEntrySheet({
   required TransactionEntryKind kind,
   required List<AccountBalance> accounts,
   MoneyDataSource? dataSource,
+  DateTime? initialDate,
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
@@ -40,11 +42,16 @@ Future<bool?> showTransactionEntrySheet({
           kind: kind,
           accounts: accounts,
           dataSource: dataSource,
+          initialDate: initialDate,
         );
       },
     ),
   );
 }
+
+/// Where the account the last expense or income was saved to is kept, so
+/// the next one starts there. Kept on this phone only.
+const lastEntryAccountKey = 'dmt_last_entry_account_id';
 
 Future<bool?> showEditTransactionSheet({
   required BuildContext context,
@@ -74,11 +81,16 @@ class TransactionEntrySheet extends StatefulWidget {
     required this.kind,
     required this.accounts,
     this.dataSource,
+    this.initialDate,
   });
 
   final TransactionEntryKind kind;
   final List<AccountBalance> accounts;
   final MoneyDataSource? dataSource;
+
+  /// The day the entry starts on, such as the day being viewed on the
+  /// dashboard. Today when not given or when it's a future day.
+  final DateTime? initialDate;
 
   @override
   State<TransactionEntrySheet> createState() => _TransactionEntrySheetState();
@@ -150,6 +162,13 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     if (_isExpense) {
       _loadQuickAddShortcuts();
     }
+    final initialDate = widget.initialDate;
+    if (initialDate != null && initialDate.isBefore(_selectedDate)) {
+      _selectedDate = initialDate;
+    }
+    if (!_isTransfer && widget.accounts.length > 1) {
+      _loadLastAccount();
+    }
     _initialAccountId = _primaryAccountId;
     _initialToAccountId = _toAccountId;
     _initialCategory = _category;
@@ -210,6 +229,36 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     setState(() => _quickAddShortcuts = shortcuts);
   }
 
+  /// Starts on the account the last expense or income was saved to, if it
+  /// still exists, instead of always the first one.
+  Future<void> _loadLastAccount() async {
+    String? saved;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      saved = prefs.getString(lastEntryAccountKey);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || saved == null) return;
+    final exists = widget.accounts.any((item) => item.account.id == saved);
+    // A shortcut or the user may already have picked one.
+    final untouched = _primaryAccountId == _initialAccountId;
+    if (!exists || !untouched) return;
+    setState(() {
+      _primaryAccountId = saved;
+      _initialAccountId = saved;
+    });
+  }
+
+  Future<void> _rememberAccount(String accountId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(lastEntryAccountKey, accountId);
+    } catch (_) {
+      // Only a convenience for next time: the entry itself was saved.
+    }
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -252,6 +301,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
           note: _noteController.text,
         );
       }
+      if (!_isTransfer) await _rememberAccount(_primaryAccountId!);
 
       if (mounted) Navigator.of(context).pop(true);
     } on AuthException catch (error) {
@@ -342,12 +392,16 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                       title: _title,
                       subtitle: DateFormat(
                         'EEEE, MMM d',
-                      ).format(DateTime.now()),
+                      ).format(_selectedDate),
                       icon: _heroIcon,
                       color: _accent,
                     ),
                     const SizedBox(height: 18),
-                    _AmountField(controller: _amountController, color: _accent),
+                    _AmountField(
+                      controller: _amountController,
+                      color: _accent,
+                      autofocus: true,
+                    ),
                     const SizedBox(height: 16),
                     if (widget.accounts.isEmpty)
                       const _NoAccountsNotice()
@@ -955,10 +1009,18 @@ class _TypePill extends StatelessWidget {
 }
 
 class _AmountField extends StatelessWidget {
-  const _AmountField({required this.controller, required this.color});
+  const _AmountField({
+    required this.controller,
+    required this.color,
+    this.autofocus = false,
+  });
 
   final TextEditingController controller;
   final Color color;
+
+  /// Opens the keyboard on the amount, the first thing typed in a new
+  /// entry. Off when editing, where the amount is usually left alone.
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -975,6 +1037,7 @@ class _AmountField extends StatelessWidget {
           ),
           child: TextFormField(
             controller: controller,
+            autofocus: autofocus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textInputAction: TextInputAction.next,
             style: Theme.of(
