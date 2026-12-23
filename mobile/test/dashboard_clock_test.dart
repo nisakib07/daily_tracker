@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:money_master/data/money_repository.dart';
 import 'package:money_master/features/dashboard/dashboard_screen.dart';
 import 'package:money_master/models/money_models.dart';
 import 'package:money_master/shared/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 // The app is opened late at night, sent to the background, and resumed the
@@ -88,6 +90,30 @@ void main() {
       await _scrollTo(tester, find.byKey(lunch));
       const snack = ValueKey('transaction-swipe-snack');
       expect(find.byKey(snack), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Money Out opens on the picked day ($label)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final today = DateTime.now();
+      final yesterday = DateTime(today.year, today.month, today.day - 1);
+      final transactions = [
+        _tx('snack', DateTime(today.year, today.month, today.day, 9)),
+      ];
+      await _pumpDashboard(tester, size, transactions, clock: DateTime.now);
+
+      final previous = find.byTooltip('Previous day');
+      await _scrollTo(tester, previous);
+      await tester.tap(previous);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Quick actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Money Out'));
+      await tester.pumpAndSettle();
+
+      final day = DateFormat('MMM d, yyyy').format(yesterday);
+      expect(find.text(day), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

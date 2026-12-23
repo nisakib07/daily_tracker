@@ -265,6 +265,9 @@ class _DashboardScreenState extends State<DashboardScreen>
       kind: kind,
       accounts: snapshot.accountBalances,
       dataSource: widget.dataSource,
+      // A day picked on the dashboard (null while it follows today, so a
+      // new entry keeps the current time).
+      initialDate: _pinnedDay,
     );
 
     if (!mounted || saved != true) return;

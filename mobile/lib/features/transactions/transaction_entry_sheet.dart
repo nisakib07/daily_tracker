@@ -163,7 +163,11 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
       _loadQuickAddShortcuts();
     }
     final initialDate = widget.initialDate;
-    if (initialDate != null && initialDate.isBefore(_selectedDate)) {
+    // Only an earlier day: today keeps the current time, and a future day
+    // falls back to today.
+    if (initialDate != null &&
+        !DateUtils.isSameDay(initialDate, _selectedDate) &&
+        initialDate.isBefore(_selectedDate)) {
       _selectedDate = initialDate;
     }
     if (!_isTransfer && widget.accounts.length > 1) {
