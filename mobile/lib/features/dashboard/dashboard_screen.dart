@@ -494,12 +494,32 @@ class _DashboardScreenState extends State<DashboardScreen>
     _refreshAfterMutation('Investment return recorded');
   }
 
-  Future<void> _deleteInvestment(Investment investment) async {
+  Future<void> _deleteInvestment(
+    Investment investment,
+    DashboardSnapshot snapshot,
+  ) async {
+    // Deleting an investment deletes its transactions too: money put in goes
+    // back to the accounts it came from, and returns paid out disappear from
+    // them. Say by how much before it happens.
+    var invested = 0.0;
+    var returned = 0.0;
+    for (final transaction in snapshot.transactions) {
+      if (transaction.investmentId != investment.id) continue;
+      if (transaction.type == 'invest') invested += transaction.amount;
+      if (transaction.type == 'invest_return') returned += transaction.amount;
+    }
+    final change = invested - returned;
+    final amount = formatMoney(change.abs());
+    final effect = change.abs() < 0.005
+        ? "Account balances won't change."
+        : change > 0
+        ? 'Account balances will go up by $amount in total.'
+        : 'Account balances will go down by $amount in total.';
+    final name = investment.name;
     final confirmed = await showAppDestructiveConfirmation(
       context: context,
       title: 'Delete Investment?',
-      message:
-          'Delete this investment and all linked transactions? Account balances will be recalculated.',
+      message: 'This deletes $name and all of its transactions. $effect',
       confirmLabel: 'Delete Investment',
       icon: Icons.trending_down,
     );
@@ -896,7 +916,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             investment: investment,
                                           );
                                         },
-                                        onDeleteInvestment: _deleteInvestment,
+                                        onDeleteInvestment: (investment) {
+                                          _deleteInvestment(investment, data);
+                                        },
                                       ),
                                     ),
                                   ),
