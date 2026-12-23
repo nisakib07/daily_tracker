@@ -1781,7 +1781,8 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
             if (widget.accounts.isEmpty)
               const AppInlineNotice(
                 icon: Icons.account_balance_wallet_outlined,
-                message: 'Add an account first to create quick add shortcuts.',
+                message:
+                    'Add an account from the dashboard first to create quick add shortcuts.',
                 color: AppTheme.neonRose,
               )
             else ...[
