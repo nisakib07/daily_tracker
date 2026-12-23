@@ -80,8 +80,11 @@ class PreferencesSync {
 
   final AccountPreferencesStore? _account;
 
-  // Syncs run one at a time, each merging with what the last one saved.
-  Future<void> _lastSync = Future<void>.value();
+  // The sync in flight, if any. Syncs run one at a time, each merging with
+  // what the last one saved. Cleared when none is running, so no finished
+  // future is kept (widget tests run each test in its own zone, and a
+  // future from an earlier test's zone would never resume a later one).
+  Future<void>? _syncing;
 
   /// Call after the phone's copy changed.
   Future<void> localChanged() async {
@@ -111,14 +114,17 @@ class PreferencesSync {
   }
 
   Future<void> _oneAtATime(Future<void> Function() sync) async {
-    final previous = _lastSync;
+    // Without an account there is nothing to sync with.
+    if (_account?.userId == null) return;
+    final previous = _syncing;
     final done = Completer<void>();
-    _lastSync = done.future;
+    _syncing = done.future;
     try {
-      await previous;
+      if (previous != null) await previous;
       await sync();
     } finally {
       done.complete();
+      if (identical(_syncing, done.future)) _syncing = null;
     }
   }
 

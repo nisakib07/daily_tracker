@@ -58,7 +58,7 @@ jobs:
           dart format . > /dev/null
           if ! git diff --exit-code -- '*.dart' > format.txt; then report "dart format diff" format.txt; status=1; fi
           if ! flutter analyze > analyze.txt 2>&1; then report "flutter analyze" analyze.txt; status=1; fi
-          if ! flutter test --reporter failures-only > test.txt 2>&1; then report "flutter test" test.txt; status=1; fi
+          if ! timeout 600 flutter test --reporter failures-only > test.txt 2>&1; then report "flutter test" test.txt; status=1; fi
           tail -n 3 test.txt
           exit $status
 
