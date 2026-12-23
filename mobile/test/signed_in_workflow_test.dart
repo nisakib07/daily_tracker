@@ -423,6 +423,26 @@ class _RecordingMoneyDataSource implements MoneyDataSource {
   }
 
   @override
+  Future<void> createAccount({
+    required String name,
+    required String type,
+    double openingBalance = 0,
+  }) async {
+    calls.add('create-account');
+    lastName = name;
+    lastAmount = openingBalance;
+  }
+
+  @override
+  Future<void> setAccountArchived({
+    required String accountId,
+    required bool archived,
+  }) async {
+    calls.add(archived ? 'archive-account' : 'restore-account');
+    lastId = accountId;
+  }
+
+  @override
   Future<void> createLoanTransaction({
     required String type,
     required double amount,

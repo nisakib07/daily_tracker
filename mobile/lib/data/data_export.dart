@@ -185,6 +185,8 @@ String backupJson(
             'name': account.name,
             'type': account.type,
             'created_at': at(account.createdAt),
+            if (account.archivedAt case final archivedAt?)
+              'archived_at': at(archivedAt),
             'user_id': userId,
           },
       ],

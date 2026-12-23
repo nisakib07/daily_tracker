@@ -181,13 +181,38 @@ class DashboardSnapshot {
     }).toList();
 
     balances.sort((a, b) {
-      final order = {'cash': 0, 'wallet': 1, 'card': 2};
+      final order = {'cash': 0, 'wallet': 1, 'card': 2, 'bank': 3};
       return (order[a.account.type] ?? 99).compareTo(
         order[b.account.type] ?? 99,
       );
     });
 
     return balances;
+  }
+
+  /// The accounts on the dashboard: all but the archived ones. An archived
+  /// account that holds money again (an old entry was edited) stays shown,
+  /// so the cards always add up to the total balance.
+  List<AccountBalance> get shownAccountBalances {
+    return accountBalances.where((item) {
+      return !item.account.archived || item.balance.abs() >= 0.005;
+    }).toList();
+  }
+
+  /// The accounts a new entry can use: those not archived.
+  List<AccountBalance> get activeAccountBalances {
+    return accountBalances.where((item) => !item.account.archived).toList();
+  }
+
+  /// The accounts an edit of [transaction] can use: the active ones, and an
+  /// archived one it already uses.
+  List<AccountBalance> accountsForEditing(TransactionRecord transaction) {
+    return accountBalances.where((item) {
+      final id = item.account.id;
+      return !item.account.archived ||
+          id == transaction.fromAccountId ||
+          id == transaction.toAccountId;
+    }).toList();
   }
 
   double get totalBalance {
@@ -320,6 +345,21 @@ abstract interface class MoneyDataSource {
     String? note,
   });
 
+  /// Adds an account of [type] (cash, wallet, card or bank). A positive
+  /// [openingBalance] is recorded as a balance adjustment into it.
+  Future<void> createAccount({
+    required String name,
+    required String type,
+    double openingBalance = 0,
+  });
+
+  /// Archives an account (hidden from the dashboard and from new entries,
+  /// its history kept) or, with [archived] false, restores it.
+  Future<void> setAccountArchived({
+    required String accountId,
+    required bool archived,
+  });
+
   Future<void> createLoanTransaction({
     required String type,
     required double amount,
@@ -432,7 +472,9 @@ class MoneyRepository
     final accountsFuture = _timed(
       () => client
           .from('accounts')
-          .select('id,name,type,created_at')
+          // Every column, so archived_at comes along once migration 006 has
+          // added it (naming it would fail before then).
+          .select()
           .order('created_at'),
     );
     final peopleFuture = _timed(
@@ -749,6 +791,92 @@ class MoneyRepository
       'user_id': userId,
       'occurred_at': toSupabaseTimestamp(DateTime.now()),
     });
+  }
+
+  @override
+  Future<void> createAccount({
+    required String name,
+    required String type,
+    double openingBalance = 0,
+  }) async {
+    if (_currentUserId() == null) {
+      throw const AuthException('You must be signed in to add an account.');
+    }
+    final mutation = QueuedMoneyMutation(
+      id: const Uuid().v4(),
+      kind: 'create_account',
+      payload: {
+        'name': name,
+        'type': type,
+        'opening_balance': openingBalance,
+        'occurred_at': toSupabaseTimestamp(DateTime.now()),
+      },
+      createdAt: DateTime.now(),
+    );
+    await executeMutation(mutation);
+  }
+
+  @override
+  Future<void> setAccountArchived({
+    required String accountId,
+    required bool archived,
+  }) async {
+    if (_currentUserId() == null) {
+      throw const AuthException('You must be signed in to change an account.');
+    }
+    final mutation = QueuedMoneyMutation(
+      id: const Uuid().v4(),
+      kind: 'archive_account',
+      payload: {'account_id': accountId, 'archived': archived},
+      createdAt: DateTime.now(),
+    );
+    await executeMutation(mutation);
+  }
+
+  /// create_account without migration 006. The account and its starting
+  /// balance both get the mutation's id, so a retry after a failure partway
+  /// finds them already there instead of adding them twice.
+  Future<void> _createAccountDirectly(QueuedMoneyMutation mutation) async {
+    final userId = _currentUserId();
+    if (userId == null) {
+      throw const AuthException('You must be signed in to add an account.');
+    }
+    final payload = mutation.payload;
+    final type = payload['type'].toString();
+    // The accounts table only allows bank from migration 006 on.
+    if (type == 'bank') {
+      throw const DatabaseUpdateNeededException(_needsMigration006);
+    }
+    await _insertOnce('accounts', {
+      'id': mutation.id,
+      'name': payload['name'].toString().trim(),
+      'type': type,
+      'user_id': userId,
+    });
+    final opening = _number(payload['opening_balance']);
+    if (opening <= 0) return;
+    final occurredAt =
+        payload['occurred_at'] ?? toSupabaseTimestamp(mutation.createdAt);
+    await _insertOnce('transactions', {
+      'id': mutation.id,
+      'type': 'income',
+      'amount': opening,
+      'to_account_id': mutation.id,
+      'category': 'Balance Adjustment',
+      'note': 'Starting balance',
+      'user_id': userId,
+      'occurred_at': occurredAt,
+    });
+  }
+
+  /// Inserts [row], taking "already exists" (an earlier attempt got
+  /// through) as done.
+  Future<void> _insertOnce(String table, Map<String, dynamic> row) async {
+    try {
+      await client.from(table).insert(row);
+    } on PostgrestException catch (error) {
+      if (error.code != '23505') rethrow;
+    }
   }
 
   @override
@@ -1445,6 +1573,12 @@ class MoneyRepository
         );
       case 'rename_category':
         await _renameCategoryDirectly(payload);
+      case 'create_account':
+        await _createAccountDirectly(mutation);
+      case 'archive_account':
+        // Needs the archived_at column, which migration 006 adds along with
+        // archive_account itself.
+        throw const DatabaseUpdateNeededException(_needsMigration006);
       case 'clear_budgets':
         await clearBudgetsForMonth(_payloadDate(payload, 'month'));
       case 'delete_investment':
@@ -1490,6 +1624,11 @@ String _monthKey(DateTime month) {
 bool _isMissingRpc(PostgrestException error) {
   return error.code == 'PGRST202' || error.code == '42883';
 }
+
+/// Shown for a bank account or an archive before migration 006 is run.
+const _needsMigration006 =
+    'This needs the database update in scripts/006_manage_accounts.sql. '
+    'Run it in the Supabase SQL editor, then try again.';
 
 /// apply_money_mutation's answer to a kind it doesn't handle.
 bool _isUnsupportedKind(PostgrestException error) {

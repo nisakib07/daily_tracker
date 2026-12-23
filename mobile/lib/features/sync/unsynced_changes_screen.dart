@@ -281,6 +281,14 @@ MutationDescription describeQueuedMutation(
                 '${money('adjustment_amount')}'
           : text('name'),
     ),
+    'create_account' => MutationDescription(
+      'Add account',
+      join([text('name'), _startingBalance(payload)]),
+    ),
+    'archive_account' => MutationDescription(
+      payload['archived'] == true ? 'Archive account' : 'Restore account',
+      account('account_id'),
+    ),
     'create_investment' => MutationDescription(
       'New investment ${money('amount')}',
       join([text('name'), 'from ${account('from_account_id')}']),
@@ -317,6 +325,12 @@ MutationDescription describeQueuedMutation(
     'clear_budgets' => MutationDescription('Clear budgets', month('month')),
     _ => MutationDescription('Change', mutation.kind),
   };
+}
+
+/// "starting balance ৳500" for a new account that has one.
+String _startingBalance(Map<String, dynamic> payload) {
+  final amount = _number(payload['opening_balance']);
+  return amount > 0 ? 'starting balance ${formatMoney(amount)}' : '';
 }
 
 /// The categories a budget save changes, as "Food, Mimi".

@@ -323,6 +323,7 @@ bool isRetryableMutationError(Object error) {
 bool isPermanentMutationError(Object error) {
   // Thrown by the direct-write fallback for an unknown mutation kind.
   if (error is ArgumentError) return true;
+  if (error is DatabaseUpdateNeededException) return true;
   if (error is! PostgrestException) return false;
   final code = error.code ?? '';
   // SQLSTATE class 22 is invalid data and 23 a broken constraint, such as a
@@ -348,7 +349,20 @@ String describeMutationFailure(Object error, {required int attempts}) {
     if (code == '42501') return "Your account isn't allowed to make it.";
   }
   if (error is ArgumentError) return 'This app version cannot save it.';
+  if (error is DatabaseUpdateNeededException) return error.message;
   return attempts > 1
       ? 'The server refused it $attempts times.'
       : 'The server refused it.';
+}
+
+/// Thrown for a change the server can't make until a script in scripts/ is
+/// run in the Supabase SQL editor, such as archiving an account before
+/// migration 006. Retrying won't help until then.
+class DatabaseUpdateNeededException implements Exception {
+  const DatabaseUpdateNeededException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'DatabaseUpdateNeededException: $message';
 }

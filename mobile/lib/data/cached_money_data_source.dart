@@ -569,6 +569,32 @@ class CachedMoneyDataSource
     },
   );
 
+  /// The account gets the mutation's id, so changes made offline right
+  /// after (an expense from it) refer to it and sync after it.
+  @override
+  Future<void> createAccount({
+    required String name,
+    required String type,
+    double openingBalance = 0,
+  }) => _mutate(
+    kind: 'create_account',
+    payload: {
+      'name': name.trim(),
+      'type': type,
+      'opening_balance': openingBalance,
+      'occurred_at': toSupabaseTimestamp(_clock()),
+    },
+  );
+
+  @override
+  Future<void> setAccountArchived({
+    required String accountId,
+    required bool archived,
+  }) => _mutate(
+    kind: 'archive_account',
+    payload: {'account_id': accountId, 'archived': archived},
+  );
+
   @override
   Future<void> createLoanTransaction({
     required String type,
