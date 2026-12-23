@@ -232,7 +232,9 @@ void main() {
 
     // Another phone adds Tea; this one hasn't synced since and adds
     // Rickshaw. Its upload used to replace the account's copy, erasing Tea.
-    _savedElsewhere(account, {'expense_categories': ['Fees', 'Tea']});
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Tea'],
+    });
     await CategoryStore().addCustom(CategoryKind.expense, 'Rickshaw');
 
     expect(account.stored!['expense_categories'], ['Fees', 'Rickshaw', 'Tea']);
@@ -248,7 +250,9 @@ void main() {
     account.offline = true;
     await CategoryStore().addCustom(CategoryKind.expense, 'Rickshaw');
     account.offline = false;
-    _savedElsewhere(account, {'expense_categories': ['Fees']});
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees'],
+    });
     await PreferencesSync.instance.pull();
 
     expect(account.stored!['expense_categories'], ['Fees', 'Rickshaw']);
@@ -264,7 +268,9 @@ void main() {
     account.offline = true;
     await CategoryStore().deleteCategory(CategoryKind.expense, 'Tea');
     account.offline = false;
-    _savedElsewhere(account, {'expense_categories': ['Fees', 'Tea', 'Gym']});
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Tea', 'Gym'],
+    });
     await PreferencesSync.instance.pull();
 
     expect(account.stored!['expense_categories'], ['Fees', 'Gym']);
@@ -283,7 +289,9 @@ void main() {
     await categories.renameCategory(CategoryKind.expense, 'Fees', 'School');
     await shortcuts.renameCategory('Fees', 'School');
     account.offline = false;
-    _savedElsewhere(account, {'expense_categories': ['Fees', 'Tea']});
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Tea'],
+    });
     await PreferencesSync.instance.pull();
 
     expect(account.stored!['expense_categories'], ['School', 'Tea']);
@@ -324,7 +332,9 @@ void main() {
     final account = use(_FakeAccount());
     await CategoryStore().addCustom(CategoryKind.expense, 'school fees');
 
-    _savedElsewhere(account, {'expense_categories': ['School Fees']});
+    _savedElsewhere(account, {
+      'expense_categories': ['School Fees'],
+    });
     await PreferencesSync.instance.pull();
 
     expect(await _custom(CategoryKind.expense), ['School Fees']);
@@ -338,7 +348,9 @@ void main() {
     account.saveFails = true;
     await CategoryStore().addCustom(CategoryKind.expense, 'Tea');
     account.saveFails = false;
-    _savedElsewhere(account, {'expense_categories': ['Fees', 'Gym']});
+    _savedElsewhere(account, {
+      'expense_categories': ['Fees', 'Gym'],
+    });
     await PreferencesSync.instance.pull();
 
     expect(account.stored!['expense_categories'], ['Fees', 'Tea', 'Gym']);
@@ -370,9 +382,15 @@ void main() {
 
   test('a list an older version left out counts as unchanged', () {
     final merged = mergePreferences(
-      base: {'hidden_expense_categories': ['Food']},
-      local: {'hidden_expense_categories': ['Food']},
-      remote: {'expense_categories': ['Fees']},
+      base: {
+        'hidden_expense_categories': ['Food'],
+      },
+      local: {
+        'hidden_expense_categories': ['Food'],
+      },
+      remote: {
+        'expense_categories': ['Fees'],
+      },
     );
 
     expect(merged['hidden_expense_categories'], ['Food']);

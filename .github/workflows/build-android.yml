@@ -50,16 +50,22 @@ jobs:
       - name: Format, analyze, test (temporary report)
         shell: bash
         run: |
+          # Annotations are cut off at about 4 KB, so output goes in parts.
           report() {
-            body=$(head -c 30000 "$2" | tr -d '\r' | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
-            echo "::notice title=$1::$body"
+            grep -v -E ' available\)$|^Resolving dependencies|^Downloading packages|^Got dependencies|newer versions incompatible|flutter pub outdated|package:(flutter_test|test_api|stack_trace|fake_async|matcher)/|dart:async|asynchronous suspension|asynchronous gap' "$2" | tr -d '\r' | sed -e 's/%/%25/g' > "$1.short" || true
+            split -b 2500 "$1.short" "$1.part."
+            n=0
+            for part in "$1".part.*; do
+              n=$((n+1)); [ $n -gt 9 ] && break
+              body=$(awk '{printf "%s%%0A", $0}' "$part")
+              echo "::notice title=$1 $n::$body"
+            done
           }
           status=0
           dart format . > /dev/null
-          if ! git diff --exit-code -- '*.dart' > format.txt; then report "dart format diff" format.txt; status=1; fi
-          if ! flutter analyze > analyze.txt 2>&1; then report "flutter analyze" analyze.txt; status=1; fi
-          if ! timeout 600 flutter test --reporter failures-only > test.txt 2>&1; then report "flutter test" test.txt; status=1; fi
-          tail -n 3 test.txt
+          if ! git diff --exit-code -- '*.dart' > format.txt; then report format format.txt; status=1; fi
+          if ! flutter analyze > analyze.txt 2>&1; then report analyze analyze.txt; status=1; fi
+          if ! timeout 600 flutter test --reporter failures-only > test.txt 2>&1; then report test test.txt; status=1; fi
           exit $status
 
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
