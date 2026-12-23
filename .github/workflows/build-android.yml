@@ -55,7 +55,8 @@ jobs:
         run: flutter pub get
 
       - name: Format check
-        run: dart format --output=none --set-exit-if-changed .
+        # Shows what the formatter would change, not only which files.
+        run: dart format . && git diff --exit-code -- '*.dart'
 
       - name: Analyze
         run: flutter analyze

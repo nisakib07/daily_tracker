@@ -187,9 +187,9 @@ Future<_Host> _open(WidgetTester tester, Size size, Widget form) async {
             child: FilledButton(
               onPressed: () async {
                 host.closed = false;
-                host.result = await Navigator.of(context).push<bool>(
-                  MaterialPageRoute(builder: (_) => form),
-                );
+                host.result = await Navigator.of(
+                  context,
+                ).push<bool>(MaterialPageRoute(builder: (_) => form));
                 host.closed = true;
               },
               child: const Text('Open form'),

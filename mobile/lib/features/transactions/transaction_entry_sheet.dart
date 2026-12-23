@@ -394,9 +394,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                   children: [
                     AppFormHeader(
                       title: _title,
-                      subtitle: DateFormat(
-                        'EEEE, MMM d',
-                      ).format(_selectedDate),
+                      subtitle: DateFormat('EEEE, MMM d').format(_selectedDate),
                       icon: _heroIcon,
                       color: _accent,
                     ),
