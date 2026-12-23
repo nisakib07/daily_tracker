@@ -1128,7 +1128,7 @@ class _SecurityToggleRow extends StatelessWidget {
         ? AppTheme.neonViolet
         : Theme.of(context).colorScheme.onSurfaceVariant;
 
-    return Row(
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -1162,6 +1162,9 @@ class _SecurityToggleRow extends StatelessWidget {
         ),
       ],
     );
+    // A screen reader announces the row as one control, "App lock, <what it
+    // does>, switch, off", instead of a bare switch with no name.
+    return MergeSemantics(child: row);
   }
 }
 
