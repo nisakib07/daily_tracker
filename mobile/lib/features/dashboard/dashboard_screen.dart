@@ -5476,6 +5476,7 @@ class _SwipeActionBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final leftAligned = alignment == Alignment.centerLeft;
+    final foreground = _readableOn(color);
     return Container(
       alignment: alignment,
       color: color,
@@ -5489,19 +5490,19 @@ class _SwipeActionBackground extends StatelessWidget {
             Text(
               label,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Colors.white,
+                color: foreground,
                 fontWeight: FontWeight.w900,
               ),
             ),
             const SizedBox(width: 8),
           ],
-          Icon(icon, color: Colors.white, size: 20),
+          Icon(icon, color: foreground, size: 20),
           if (leftAligned) ...[
             const SizedBox(width: 8),
             Text(
               label,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Colors.white,
+                color: foreground,
                 fontWeight: FontWeight.w900,
               ),
             ),
@@ -5510,6 +5511,17 @@ class _SwipeActionBackground extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Dark ink or white, whichever contrasts more with [fill]. White on the
+/// neon fills was 1.6:1 on cyan and 2.9:1 on rose; the dark ink the filled
+/// buttons already use is above 4.5:1 on both.
+Color _readableOn(Color fill) {
+  const ink = Color(0xFF04231A);
+  final fillLuminance = fill.computeLuminance();
+  final inkContrast = (fillLuminance + 0.05) / (ink.computeLuminance() + 0.05);
+  final whiteContrast = 1.05 / (fillLuminance + 0.05);
+  return inkContrast >= whiteContrast ? ink : Colors.white;
 }
 
 class _TransactionActionsMenu extends StatelessWidget {
