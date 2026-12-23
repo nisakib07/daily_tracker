@@ -253,6 +253,31 @@ DashboardSnapshot applyPendingMutations(
             ),
           );
         }
+      case 'set_budgets':
+        // Only the categories it lists change; the month's other budgets
+        // stay as the server has them.
+        final month = parseNullableLocalDateTime(payload['month']);
+        final changes = payload['changes'];
+        if (month == null || changes is! Map) break;
+        for (final entry in changes.entries) {
+          final category = entry.key.toString().trim();
+          if (category.isEmpty) continue;
+          bool listed(Budget budget) =>
+              budget.category == category && _sameMonth(budget.month, month);
+          budgets.removeWhere(listed);
+          final amount = _number(entry.value);
+          if (amount <= 0) continue;
+          budgets.add(
+            Budget(
+              id: '${TransactionRecord.pendingIdPrefix}${mutation.id}-$category',
+              month: DateTime(month.year, month.month),
+              category: category,
+              amount: amount,
+              createdAt: mutation.createdAt,
+              updatedAt: mutation.createdAt,
+            ),
+          );
+        }
     }
   }
 

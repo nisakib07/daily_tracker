@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/app_logger.dart';
 import '../core/date_times.dart';
@@ -365,9 +366,14 @@ abstract interface class MoneyDataSource {
     String? note,
   });
 
-  Future<void> replaceBudgetsForMonth({
+  /// Sets the budgets of [month] for the categories in [changes] only: an
+  /// amount above 0 sets that category's budget, null or 0 removes it.
+  /// Budgets of other categories are left as they are on the server, so
+  /// ones set on the website or another phone are never deleted by a save
+  /// made from an older copy here.
+  Future<void> saveBudgetChanges({
     required DateTime month,
-    required Map<String, double> budgets,
+    required Map<String, double?> changes,
   });
 
   Future<void> clearBudgetsForMonth(DateTime month);
@@ -383,11 +389,28 @@ class MoneyRepository
         AdvancedMoneyDataSource,
         IdempotentMoneyMutationExecutor,
         CategoryRenamer {
-  MoneyRepository(this.client);
+  /// [currentUserId] replaces the signed-in user's id (for tests).
+  MoneyRepository(this.client, {String? Function()? currentUserId})
+    : _userIdOverride = currentUserId;
 
   final SupabaseClient client;
+  final String? Function()? _userIdOverride;
   bool? _advancedRpcAvailable;
   bool? _mutationRpcAvailable;
+
+  /// Mutation kinds the server's apply_money_mutation doesn't know yet
+  /// (set_budgets and rename_category need migration 005). They're written
+  /// to the tables directly instead.
+  final Set<String> _kindsWithoutRpc = {};
+
+  /// For each category rename written directly to the tables, the amount
+  /// each month's budget under the new name ends up with, worked out on the
+  /// first try. A retry after a failure partway reuses them, so a budget
+  /// that already took in the renamed one's amount isn't given it twice.
+  final Map<String, Map<String, double>> _renamedBudgetTotals = {};
+
+  String? _currentUserId() =>
+      _userIdOverride?.call() ?? client.auth.currentUser?.id;
 
   /// How long a save may take before it's treated as offline and queued.
   /// Retrying is safe: apply_money_mutation ignores a mutation id it has
@@ -562,7 +585,7 @@ class MoneyRepository
     required DateTime occurredAt,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add a transaction.');
     }
@@ -589,7 +612,7 @@ class MoneyRepository
     required DateTime occurredAt,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add a transaction.');
     }
@@ -616,7 +639,7 @@ class MoneyRepository
     required DateTime occurredAt,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add a transfer.');
     }
@@ -641,7 +664,7 @@ class MoneyRepository
     String? phone,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add a person.');
     }
@@ -661,7 +684,7 @@ class MoneyRepository
     String? phone,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to update a person.');
     }
@@ -679,7 +702,7 @@ class MoneyRepository
 
   @override
   Future<void> deletePerson(String personId) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to delete a person.');
     }
@@ -699,7 +722,7 @@ class MoneyRepository
     required bool addMoney,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to update an account.');
     }
@@ -737,7 +760,7 @@ class MoneyRepository
     required DateTime occurredAt,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add a loan entry.');
     }
@@ -767,7 +790,7 @@ class MoneyRepository
     String? description,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add an investment.');
     }
@@ -807,7 +830,7 @@ class MoneyRepository
     required DateTime occurredAt,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to add funds.');
     }
@@ -835,7 +858,7 @@ class MoneyRepository
     required bool closeInvestment,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to record a return.');
     }
@@ -873,7 +896,7 @@ class MoneyRepository
     String? category,
     String? note,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException(
         'You must be signed in to update a transaction.',
@@ -923,12 +946,61 @@ class MoneyRepository
     }
   }
 
+  /// Written to the table one category at a time. Each step sets a value
+  /// rather than adding to one, so running it again after a failure partway
+  /// gives the same result. (apply_money_mutation does it in one step from
+  /// migration 005 on; this is its fallback.)
   @override
-  Future<void> replaceBudgetsForMonth({
+  Future<void> saveBudgetChanges({
+    required DateTime month,
+    required Map<String, double?> changes,
+  }) async {
+    final userId = _currentUserId();
+    if (userId == null) {
+      throw const AuthException('You must be signed in to save budgets.');
+    }
+
+    final monthKey = _monthKey(month);
+    final now = toSupabaseTimestamp(DateTime.now());
+    for (final entry in changes.entries) {
+      final category = entry.key.trim();
+      if (category.isEmpty) continue;
+      final amount = entry.value;
+      if (amount == null || amount <= 0) {
+        await client
+            .from('budgets')
+            .delete()
+            .eq('user_id', userId)
+            .eq('month', monthKey)
+            .eq('category', category);
+        continue;
+      }
+      final updated = await client
+          .from('budgets')
+          .update({'amount': amount, 'updated_at': now})
+          .eq('user_id', userId)
+          .eq('month', monthKey)
+          .eq('category', category)
+          .select('id');
+      if (updated.isNotEmpty) continue;
+      await client.from('budgets').insert({
+        'month': monthKey,
+        'category': category,
+        'amount': amount,
+        'user_id': userId,
+        'updated_at': now,
+      });
+    }
+  }
+
+  /// Replaces every budget of [month]. Only for replace_budgets changes
+  /// queued by an older version of the app: saves now go through
+  /// [saveBudgetChanges].
+  Future<void> _replaceBudgetsForMonth({
     required DateTime month,
     required Map<String, double> budgets,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to save budgets.');
     }
@@ -960,7 +1032,7 @@ class MoneyRepository
 
   @override
   Future<void> clearBudgetsForMonth(DateTime month) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to clear budgets.');
     }
@@ -974,7 +1046,7 @@ class MoneyRepository
 
   @override
   Future<void> deleteInvestment(String investmentId) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to delete investments.');
     }
@@ -996,60 +1068,97 @@ class MoneyRepository
   /// for expenses, every budget. A budget already under [to] in the same
   /// month absorbs the renamed one's amount. Needs a connection; it isn't
   /// queued, since the category list only changes once this succeeds.
+  ///
+  /// Sent as one rename_category mutation, which apply_money_mutation
+  /// (migration 005) applies in a single transaction, so it either happens
+  /// completely or not at all and trying again is safe. Without migration
+  /// 005 it's written to the tables directly ([_renameCategoryDirectly]).
   @override
   Future<void> renameCategory({
     required CategoryKind kind,
     required String from,
     required String to,
   }) async {
-    final userId = client.auth.currentUser?.id;
+    if (_currentUserId() == null) {
+      throw const AuthException('You must be signed in to rename a category.');
+    }
+    final mutation = QueuedMoneyMutation(
+      id: const Uuid().v4(),
+      kind: 'rename_category',
+      payload: {'kind': kind.name, 'from': from, 'to': to},
+      createdAt: DateTime.now(),
+    );
+    await executeMutation(mutation);
+    _renamedBudgetTotals.remove(_renameKey(mutation.payload));
+  }
+
+  /// The rename without migration 005: several requests. Every step sets a
+  /// value, and a budget's new total is worked out once and kept until the
+  /// rename succeeds (in [_renamedBudgetTotals]), so trying again after a
+  /// failure partway finishes the rename without counting an amount twice.
+  Future<void> _renameCategoryDirectly(Map<String, dynamic> payload) async {
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException('You must be signed in to rename a category.');
     }
+    final from = payload['from'].toString();
+    final to = payload['to'].toString();
+    final expense = payload['kind'] != CategoryKind.income.name;
+    if (from == to) return;
 
     await client
         .from('transactions')
         .update({'category': to})
         .eq('user_id', userId)
-        .eq('type', kind == CategoryKind.income ? 'income' : 'expense')
+        .eq('type', expense ? 'expense' : 'income')
         .eq('category', from);
 
-    if (kind != CategoryKind.expense) return;
-    final budgets = await client
+    if (!expense) return;
+    final renamed = await client
         .from('budgets')
         .select('id,month,amount')
         .eq('user_id', userId)
         .eq('category', from);
+    if (renamed.isEmpty) return;
+    final existing = await client
+        .from('budgets')
+        .select('id,month,amount')
+        .eq('user_id', userId)
+        .eq('category', to);
+    final existingByMonth = {
+      for (final row in existing) row['month'].toString(): row,
+    };
+    final key = _renameKey(payload);
+    final totals = _renamedBudgetTotals.putIfAbsent(key, () => {});
     final now = toSupabaseTimestamp(DateTime.now());
-    for (final budget in budgets) {
-      final existing = await client
-          .from('budgets')
-          .select('id,amount')
-          .eq('user_id', userId)
-          .eq('category', to)
-          .eq('month', budget['month'] as Object)
-          .maybeSingle();
-      if (existing == null) {
+    for (final budget in renamed) {
+      final month = budget['month'].toString();
+      final target = existingByMonth[month];
+      if (target == null) {
         await client
             .from('budgets')
             .update({'category': to, 'updated_at': now})
             .eq('id', budget['id'] as Object);
-      } else {
-        await client
-            .from('budgets')
-            .update({
-              'amount': _number(existing['amount']) + _number(budget['amount']),
-              'updated_at': now,
-            })
-            .eq('id', existing['id'] as Object);
-        await client.from('budgets').delete().eq('id', budget['id'] as Object);
+        continue;
       }
+      // Kept before writing: if the delete below fails, the budget already
+      // holds this total, and the retry must not add the amount again.
+      final sum = _number(target['amount']) + _number(budget['amount']);
+      final total = totals.putIfAbsent(month, () => sum);
+      await client
+          .from('budgets')
+          .update({'amount': total, 'updated_at': now})
+          .eq('id', target['id'] as Object);
+      await client.from('budgets').delete().eq('id', budget['id'] as Object);
     }
   }
 
+  String _renameKey(Map<String, dynamic> payload) =>
+      '${payload['kind']}|${payload['from']}|${payload['to']}';
+
   @override
   Future<void> deleteTransaction(String transactionId) async {
-    final userId = client.auth.currentUser?.id;
+    final userId = _currentUserId();
     if (userId == null) {
       throw const AuthException(
         'You must be signed in to delete a transaction.',
@@ -1180,7 +1289,8 @@ class MoneyRepository
 
   @override
   Future<void> executeMutation(QueuedMoneyMutation mutation) async {
-    if (_mutationRpcAvailable == false) {
+    if (_mutationRpcAvailable == false ||
+        _kindsWithoutRpc.contains(mutation.kind)) {
       await _executeLegacyMutation(mutation);
       return;
     }
@@ -1200,8 +1310,16 @@ class MoneyRepository
       );
       _mutationRpcAvailable = true;
     } on PostgrestException catch (error) {
-      if (!_isMissingRpc(error)) rethrow;
-      _mutationRpcAvailable = false;
+      if (_isMissingRpc(error)) {
+        _mutationRpcAvailable = false;
+      } else if (_isUnsupportedKind(error)) {
+        // The server's apply_money_mutation predates this kind (migration
+        // 005 hasn't been run). Nothing was written: the error rolled back
+        // its receipt too.
+        _kindsWithoutRpc.add(mutation.kind);
+      } else {
+        rethrow;
+      }
       await _executeLegacyMutation(mutation);
     }
   }
@@ -1309,10 +1427,24 @@ class MoneyRepository
         final values = Map<String, dynamic>.from(
           payload['budgets'] as Map? ?? const {},
         ).map((key, value) => MapEntry(key, _number(value)));
-        await replaceBudgetsForMonth(
+        await _replaceBudgetsForMonth(
           month: _payloadDate(payload, 'month'),
           budgets: values,
         );
+      case 'set_budgets':
+        final changes = <String, double?>{};
+        final listed = payload['changes'];
+        if (listed is Map) {
+          for (final entry in listed.entries) {
+            changes[entry.key.toString()] = _nullableNumber(entry.value);
+          }
+        }
+        await saveBudgetChanges(
+          month: _payloadDate(payload, 'month'),
+          changes: changes,
+        );
+      case 'rename_category':
+        await _renameCategoryDirectly(payload);
       case 'clear_budgets':
         await clearBudgetsForMonth(_payloadDate(payload, 'month'));
       case 'delete_investment':
@@ -1359,10 +1491,18 @@ bool _isMissingRpc(PostgrestException error) {
   return error.code == 'PGRST202' || error.code == '42883';
 }
 
+/// apply_money_mutation's answer to a kind it doesn't handle.
+bool _isUnsupportedKind(PostgrestException error) {
+  return error.code == '22023' &&
+      error.message.startsWith('Unsupported mutation kind');
+}
+
 double _number(Object? value) {
   if (value is num) return value.toDouble();
   return double.tryParse(value?.toString() ?? '') ?? 0;
 }
+
+double? _nullableNumber(Object? value) => value == null ? null : _number(value);
 
 DateTime _payloadDate(Map<String, dynamic> payload, String key) {
   return DateTime.parse(payload[key].toString());

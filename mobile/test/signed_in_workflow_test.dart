@@ -339,7 +339,7 @@ class _RecordingMoneyDataSource implements MoneyDataSource {
   double? lastAmount;
   String? lastId;
   String? lastName;
-  Map<String, double>? lastBudgets;
+  Map<String, double?>? lastBudgets;
 
   @override
   Future<DashboardSnapshot> fetchDashboard() async => _snapshot;
@@ -494,12 +494,12 @@ class _RecordingMoneyDataSource implements MoneyDataSource {
   }
 
   @override
-  Future<void> replaceBudgetsForMonth({
+  Future<void> saveBudgetChanges({
     required DateTime month,
-    required Map<String, double> budgets,
+    required Map<String, double?> changes,
   }) async {
     calls.add('save-budgets');
-    lastBudgets = Map<String, double>.from(budgets);
+    lastBudgets = Map<String, double?>.from(changes);
   }
 
   @override

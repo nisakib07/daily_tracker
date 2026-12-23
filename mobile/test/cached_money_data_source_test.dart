@@ -633,9 +633,9 @@ class _FakeMoneyDataSource
   }) => _unsupported();
 
   @override
-  Future<void> replaceBudgetsForMonth({
+  Future<void> saveBudgetChanges({
     required DateTime month,
-    required Map<String, double> budgets,
+    required Map<String, double?> changes,
   }) => _unsupported();
 
   @override
