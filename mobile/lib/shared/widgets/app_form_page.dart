@@ -1,5 +1,18 @@
 import 'package:flutter/material.dart';
 
+/// Dark ink for labels on the light neon accents.
+const appFormDarkLabel = Color(0xFF04231A);
+
+/// The label colour for text on an [accent] fill: dark ink or white,
+/// whichever contrasts more. White on the neon accents was only 1.4 to
+/// 3.2:1; the darker accents keep white.
+Color appFormLabelColor(Color accent) {
+  final fill = accent.computeLuminance();
+  final onDark = (fill + 0.05) / (appFormDarkLabel.computeLuminance() + 0.05);
+  final onWhite = 1.05 / (fill + 0.05);
+  return onDark >= onWhite ? appFormDarkLabel : Colors.white;
+}
+
 class AppFormPage extends StatelessWidget {
   const AppFormPage({
     super.key,
@@ -197,7 +210,7 @@ class AppFormActionBar extends StatelessWidget {
                   onPressed: isSaving || !canSave ? null : onSave,
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: appFormLabelColor(accent),
                   ),
                   icon: isSaving
                       ? Semantics(
