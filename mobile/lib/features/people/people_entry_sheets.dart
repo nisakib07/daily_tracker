@@ -437,9 +437,11 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
       _accountId = widget.accounts.first.account.id;
     }
     _personId = widget.initialPersonId;
-    if (!widget.people.any((person) => person.id == _personId) &&
-        widget.people.isNotEmpty) {
-      _personId = widget.people.first.id;
+    // Without a person to start on, the user picks one: guessing the first
+    // name alphabetically filed loans against the wrong person. With only
+    // one person there's nothing to choose.
+    if (!widget.people.any((person) => person.id == _personId)) {
+      _personId = widget.people.length == 1 ? widget.people.single.id : null;
     }
     _initialAccountId = _accountId;
     _initialPersonId = _personId;
