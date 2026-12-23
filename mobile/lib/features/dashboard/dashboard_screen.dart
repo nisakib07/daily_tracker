@@ -1875,11 +1875,13 @@ class _MonthlyStatsPanel extends StatelessWidget {
           date.month == selectedMonth.month;
     }).toList();
 
+    // Balance adjustments aren't money earned or spent, so they're left out
+    // here. They still count in the opening balance below.
     final income = monthTransactions
-        .where((transaction) => transaction.type == 'income')
+        .where((transaction) => transaction.countsAsIncome)
         .fold<double>(0, (total, transaction) => total + transaction.amount);
     final expense = monthTransactions
-        .where((transaction) => transaction.type == 'expense')
+        .where((transaction) => transaction.countsAsExpense)
         .fold<double>(0, (total, transaction) => total + transaction.amount);
     final net = income - expense;
     final savingsRate = income > 0 ? ((net / income) * 100).clamp(0, 100) : 0;
@@ -1981,6 +1983,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('monthly-stat-income'),
                     label: 'Income',
                     value: income,
                     color: AppTheme.neonEmerald,
@@ -1994,6 +1997,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('monthly-stat-expense'),
                     label: 'Expense',
                     value: expense,
                     color: AppTheme.neonRose,
@@ -2052,6 +2056,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
 
 class _StatTile extends StatelessWidget {
   const _StatTile({
+    super.key,
     required this.label,
     required this.value,
     required this.color,
@@ -2505,11 +2510,14 @@ class _ActivityTab extends StatelessWidget {
     final filtered = allFiltered.take(visibleLimit).toList();
     final hasMore = filtered.length < allFiltered.length;
     final groups = _groupTransactions(filtered);
+    // The Income/Expense chips still list balance adjustments (they move
+    // balances), but the totals leave them out: they aren't money earned or
+    // spent.
     final moneyIn = allFiltered
-        .where((transaction) => transaction.type == 'income')
+        .where((transaction) => transaction.countsAsIncome)
         .fold<double>(0, (sum, transaction) => sum + transaction.amount);
     final moneyOut = allFiltered
-        .where((transaction) => transaction.type == 'expense')
+        .where((transaction) => transaction.countsAsExpense)
         .fold<double>(0, (sum, transaction) => sum + transaction.amount);
     final title = switch (mode) {
       ActivityMode.daily =>
@@ -2564,6 +2572,7 @@ class _ActivityTab extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _ActivitySummaryCard(
+                        key: const ValueKey('activity-money-in'),
                         label: 'Money in',
                         value: '+${formatMoney(moneyIn)}',
                         color: AppTheme.neonEmerald,
@@ -2573,6 +2582,7 @@ class _ActivityTab extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _ActivitySummaryCard(
+                        key: const ValueKey('activity-money-out'),
                         label: 'Money out',
                         value: '-${formatMoney(moneyOut)}',
                         color: AppTheme.neonRose,
@@ -3108,6 +3118,7 @@ class _ActivityAccountFilter extends StatelessWidget {
 
 class _ActivitySummaryCard extends StatelessWidget {
   const _ActivitySummaryCard({
+    super.key,
     required this.label,
     required this.value,
     required this.color,
@@ -4377,7 +4388,8 @@ List<_BudgetRowData> _budgetRowsForMonth(
 
   final spentByCategory = <String, double>{};
   for (final transaction in snapshot.transactions) {
-    if (transaction.type != 'expense') continue;
+    // A balance adjustment isn't spending, so it never shows as a budget row.
+    if (!transaction.countsAsExpense) continue;
     if (!_isSameMonth(transaction.displayDate, month)) continue;
 
     final category = (transaction.category ?? '').trim().isEmpty

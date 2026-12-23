@@ -22,13 +22,20 @@ Future<void> showAnalyticsSheet({
 }
 
 class AnalyticsSheet extends StatelessWidget {
-  const AnalyticsSheet({super.key, required this.snapshot});
+  const AnalyticsSheet({super.key, required this.snapshot, this.now});
 
   final DashboardSnapshot snapshot;
 
+  /// The moment the report is for. Defaults to the current time; tests pin
+  /// it to a given day of the month.
+  final DateTime? now;
+
   @override
   Widget build(BuildContext context) {
-    final analytics = _AnalyticsData.fromSnapshot(snapshot);
+    final analytics = _AnalyticsData.fromSnapshot(
+      snapshot,
+      now: now ?? DateTime.now(),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -60,7 +67,7 @@ class AnalyticsSheet extends StatelessWidget {
                         24,
                       ),
                       children: [
-                        const _AnalyticsHeader(),
+                        _AnalyticsHeader(month: analytics.now),
                         const SizedBox(height: 18),
                         _AnalyticsReportLayout(analytics: analytics),
                       ],
@@ -151,7 +158,9 @@ class _AnalyticsReportLayout extends StatelessWidget {
 }
 
 class _AnalyticsHeader extends StatelessWidget {
-  const _AnalyticsHeader();
+  const _AnalyticsHeader({required this.month});
+
+  final DateTime month;
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +218,7 @@ class _AnalyticsHeader extends StatelessWidget {
             ),
           ),
           child: Text(
-            DateFormat('MMM yyyy').format(DateTime.now()),
+            DateFormat('MMM yyyy').format(month),
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: AppTheme.neonCyan,
               fontWeight: FontWeight.w900,
@@ -419,7 +428,7 @@ class _MonthlyFlowCard extends StatelessWidget {
             _CardTitle(
               icon: Icons.waterfall_chart,
               title: 'Monthly Flow',
-              subtitle: formatMonth(DateTime.now()),
+              subtitle: formatMonth(analytics.now),
               color: AppTheme.neonCyan,
             ),
             const SizedBox(height: 12),
@@ -884,7 +893,7 @@ class _SpendingHeatmapCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final month = DateTime.now();
+    final month = analytics.now;
     final firstDay = DateTime(month.year, month.month);
     final days = DateUtils.getDaysInMonth(month.year, month.month);
     final offset = firstDay.weekday % 7;
@@ -941,7 +950,7 @@ class _SpendingHeatmapCard extends StatelessWidget {
                   day: day,
                   amount: amount,
                   maxAmount: maxSpend,
-                  isToday: _isSameDay(date, DateTime.now()),
+                  isToday: _isSameDay(date, analytics.now),
                   onTap: () => _showDayDetailSheet(
                     context: context,
                     date: date,
@@ -1334,6 +1343,7 @@ class _MetricTile extends StatelessWidget {
 
 class _AnalyticsData {
   const _AnalyticsData({
+    required this.now,
     required this.health,
     required this.cashFlowForecast,
     required this.spendCutSuggestions,
@@ -1347,6 +1357,8 @@ class _AnalyticsData {
     required this.lastMonthExpense,
   });
 
+  /// The moment the report was worked out for; "this month" is its month.
+  final DateTime now;
   final _HealthScore health;
   final _CashFlowForecast cashFlowForecast;
   final List<SpendCutSuggestion> spendCutSuggestions;
@@ -1359,8 +1371,10 @@ class _AnalyticsData {
   final double thisMonthExpense;
   final double lastMonthExpense;
 
-  factory _AnalyticsData.fromSnapshot(DashboardSnapshot snapshot) {
-    final now = DateTime.now();
+  factory _AnalyticsData.fromSnapshot(
+    DashboardSnapshot snapshot, {
+    required DateTime now,
+  }) {
     final thisMonth = _monthOnly(now);
     final lastMonth = DateTime(now.year, now.month - 1);
     final thisMonthTx = snapshot.transactions
@@ -1374,9 +1388,9 @@ class _AnalyticsData {
         )
         .toList();
 
-    final thisMonthIncome = _sumType(thisMonthTx, 'income');
-    final thisMonthExpense = _sumType(thisMonthTx, 'expense');
-    final lastMonthExpense = _sumType(lastMonthTx, 'expense');
+    final thisMonthIncome = _sumIncome(thisMonthTx);
+    final thisMonthExpense = _sumExpense(thisMonthTx);
+    final lastMonthExpense = _sumExpense(lastMonthTx);
 
     final categoryRows = _categorySpending(thisMonthTx);
     final dailySpending = _dailySpending(thisMonthTx);
@@ -1397,6 +1411,7 @@ class _AnalyticsData {
       outstandingDebt: snapshot.totalToPay,
       budgets: budgets,
       categoryRows: categoryRows,
+      now: now,
     );
     final insights = _generateInsights(
       snapshot: snapshot,
@@ -1411,12 +1426,15 @@ class _AnalyticsData {
     final cashFlowForecast = _calculateCashFlowForecast(
       transactions: snapshot.transactions,
       currentBalance: snapshot.totalBalance,
+      now: now,
     );
     final spendCutSuggestions = suggestSpendingCuts(
       transactions: snapshot.transactions,
+      now: now,
     );
 
     return _AnalyticsData(
+      now: now,
       health: health,
       cashFlowForecast: cashFlowForecast,
       spendCutSuggestions: spendCutSuggestions,
@@ -1519,8 +1537,8 @@ _HealthScore _calculateHealth({
   required double outstandingDebt,
   required List<Budget> budgets,
   required List<_CategorySpend> categoryRows,
+  required DateTime now,
 }) {
-  final now = DateTime.now();
   final periodStart = now.subtract(const Duration(days: 30));
   final priorPeriodStart = now.subtract(const Duration(days: 60));
 
@@ -1533,10 +1551,10 @@ _HealthScore _calculateHealth({
     return !date.isBefore(priorPeriodStart) && date.isBefore(periodStart);
   });
 
-  final periodIncome = _sumType(periodTx.toList(), 'income');
-  final periodExpense = _sumType(periodTx.toList(), 'expense');
-  final priorPeriodIncome = _sumType(priorPeriodTx.toList(), 'income');
-  final priorPeriodExpense = _sumType(priorPeriodTx.toList(), 'expense');
+  final periodIncome = _sumIncome(periodTx);
+  final periodExpense = _sumExpense(periodTx);
+  final priorPeriodIncome = _sumIncome(priorPeriodTx);
+  final priorPeriodExpense = _sumExpense(priorPeriodTx);
 
   // 1. Savings Rate (0-25)
   final hasFlowData = periodIncome > 0 || periodExpense > 0;
@@ -1811,15 +1829,17 @@ const _forecastWindowDays = 30;
 const _forecastMinHistoryDays = 7;
 
 /// Projects when the total balance will run out (or how it'll grow) based on
-/// the trailing net daily cash flow across all accounts. Transfers between
-/// own accounts net to zero automatically since both the credit and debit
-/// side of the same transaction are included in the same sum. Mirrors
-/// calculateCashFlowForecast in the web app's lib/smart-insights.ts.
+/// the trailing daily trend of real income minus real spending. Loans,
+/// investments and balance adjustments are one-offs, not a daily trend:
+/// counting them made one loan to a friend forecast running out of money,
+/// and made borrowing look like growth. Transfers between own accounts
+/// aren't income or spending either. Based on calculateCashFlowForecast in
+/// the web app's lib/smart-insights.ts.
 _CashFlowForecast _calculateCashFlowForecast({
   required List<TransactionRecord> transactions,
   required double currentBalance,
+  required DateTime now,
 }) {
-  final now = DateTime.now();
   final windowStart = now.subtract(const Duration(days: _forecastWindowDays));
 
   DateTime? earliest;
@@ -1850,24 +1870,25 @@ _CashFlowForecast _calculateCashFlowForecast({
   for (final transaction in transactions) {
     final date = transaction.displayDate;
     if (date.isBefore(windowStart) || date.isAfter(now)) continue;
-    if (transaction.toAccountId != null) netChange += transaction.amount;
-    if (transaction.fromAccountId != null) netChange -= transaction.amount;
+    if (transaction.countsAsIncome) netChange += transaction.amount;
+    if (transaction.countsAsExpense) netChange -= transaction.amount;
   }
 
   final avgDailyNetChange = netChange / daysOfHistory;
+  // Real amounts almost never net to exactly zero, so under ৳1 a day either
+  // way counts as steady.
+  final steady = avgDailyNetChange.abs() < 1;
 
-  if (avgDailyNetChange >= 0) {
+  if (steady || avgDailyNetChange > 0) {
     final projectedGrowth = avgDailyNetChange * 30;
     return _CashFlowForecast(
-      status: avgDailyNetChange == 0
-          ? _ForecastStatus.stable
-          : _ForecastStatus.growing,
+      status: steady ? _ForecastStatus.stable : _ForecastStatus.growing,
       currentBalance: currentBalance,
       avgDailyNetChange: avgDailyNetChange,
       daysOfHistory: daysOfHistory,
       projectedDate: null,
       daysRemaining: null,
-      message: avgDailyNetChange == 0
+      message: steady
           ? 'Your balance has held steady recently — income and spending '
                 'are roughly matched.'
           : 'At this pace, your balance is on track to grow by '
@@ -2060,16 +2081,25 @@ List<_Insight> _generateInsights({
   return insights.take(4).toList();
 }
 
-double _sumType(List<TransactionRecord> transactions, String type) {
+/// Real income only: balance adjustments change a balance but aren't money
+/// earned, so every analytics figure leaves them out.
+double _sumIncome(Iterable<TransactionRecord> transactions) {
   return transactions
-      .where((transaction) => transaction.type == type)
+      .where((transaction) => transaction.countsAsIncome)
+      .fold<double>(0, (total, transaction) => total + transaction.amount);
+}
+
+/// Real spending only; see [_sumIncome].
+double _sumExpense(Iterable<TransactionRecord> transactions) {
+  return transactions
+      .where((transaction) => transaction.countsAsExpense)
       .fold<double>(0, (total, transaction) => total + transaction.amount);
 }
 
 List<_CategorySpend> _categorySpending(List<TransactionRecord> transactions) {
   final spending = <String, double>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final category = (transaction.category ?? '').trim().isEmpty
         ? 'Uncategorized'
         : transaction.category!.trim();
@@ -2089,7 +2119,7 @@ List<_CategorySpend> _categorySpending(List<TransactionRecord> transactions) {
 Map<String, double> _dailySpending(List<TransactionRecord> transactions) {
   final spending = <String, double>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final key = _dateKey(transaction.displayDate);
     spending[key] = (spending[key] ?? 0) + transaction.amount;
   }
@@ -2101,7 +2131,7 @@ Map<String, List<TransactionRecord>> _dailyExpenseTransactions(
 ) {
   final byDate = <String, List<TransactionRecord>>{};
   for (final transaction in transactions) {
-    if (transaction.type != 'expense') continue;
+    if (!transaction.countsAsExpense) continue;
     final key = _dateKey(transaction.displayDate);
     (byDate[key] ??= []).add(transaction);
   }
