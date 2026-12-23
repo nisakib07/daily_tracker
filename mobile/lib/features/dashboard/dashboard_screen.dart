@@ -2511,35 +2511,43 @@ class _ActivityTab extends StatelessWidget {
     final hasAccountFilter = effectiveAccountFilter != 'all';
     final hasRefinement = hasSearchQuery || hasAccountFilter;
     const periodLabel = 'this period';
-    final periodTransactions = snapshot.transactions
-        .where(_matchesSelectedPeriod)
-        .toList();
-    final allFiltered = periodTransactions
-        .where(_matchesTypeFilter)
-        .where((transaction) {
-          return _matchesAccountFilter(transaction, effectiveAccountFilter);
-        })
-        .where(_matchesSearch)
-        .toList();
+    // The cash flow card always covers the selected day or month.
+    final periodFiltered = snapshot.transactions.where((transaction) {
+      return _matchesSelectedPeriod(transaction) &&
+          _matchesTypeFilter(transaction) &&
+          _matchesAccountFilter(transaction, effectiveAccountFilter);
+    }).toList();
+    // A search looks through all history, not just the selected day or
+    // month, so "when did I last pay the electricity bill?" works from the
+    // default Today view. Results are grouped by month.
+    final searchMatches = snapshot.transactions.where((transaction) {
+      return hasSearchQuery &&
+          _matchesTypeFilter(transaction) &&
+          _matchesAccountFilter(transaction, effectiveAccountFilter) &&
+          _matchesSearch(transaction);
+    }).toList();
+    final allFiltered = hasSearchQuery ? searchMatches : periodFiltered;
     final filtered = allFiltered.take(visibleLimit).toList();
     final hasMore = filtered.length < allFiltered.length;
-    final groups = _groupTransactions(filtered);
+    final groups = _groupTransactions(filtered, byMonth: hasSearchQuery);
     // The Income/Expense chips still list balance adjustments (they move
     // balances), but the totals leave them out: they aren't money earned or
     // spent.
-    final moneyIn = allFiltered
-        .where((transaction) => transaction.countsAsIncome)
-        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
-    final moneyOut = allFiltered
-        .where((transaction) => transaction.countsAsExpense)
-        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
-    final title = switch (mode) {
+    final moneyIn = _moneyIn(periodFiltered);
+    final moneyOut = _moneyOut(periodFiltered);
+    final periodTitle = switch (mode) {
       ActivityMode.daily =>
         _isSameDay(selectedDay, DateTime.now())
             ? "Today's Activity"
             : 'Activity on ${DateFormat('MMM d').format(selectedDay)}',
       ActivityMode.monthly => 'Activity in ${formatMonth(selectedMonth)}',
     };
+    final title = hasSearchQuery ? 'Search results' : periodTitle;
+    final emptyText = hasSearchQuery
+        ? 'Nothing in your history matches this search.'
+        : hasRefinement
+        ? 'No transaction matches the selected filters in $periodLabel.'
+        : 'Transactions matching $periodLabel will show here.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2714,13 +2722,37 @@ class _ActivityTab extends StatelessWidget {
               : '${allFiltered.length}',
         ),
         const SizedBox(height: 10),
+        if (hasSearchQuery && allFiltered.isNotEmpty) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _ActivitySummaryCard(
+                  key: const ValueKey('activity-search-money-in'),
+                  label: 'Matches in',
+                  value: '+${formatMoney(_moneyIn(searchMatches))}',
+                  color: AppTheme.neonEmerald,
+                  icon: Icons.south_west,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ActivitySummaryCard(
+                  key: const ValueKey('activity-search-money-out'),
+                  label: 'Matches out',
+                  value: '-${formatMoney(_moneyOut(searchMatches))}',
+                  color: AppTheme.neonRose,
+                  icon: Icons.north_east,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         if (allFiltered.isEmpty)
           _EmptyCard(
             icon: Icons.receipt_long_outlined,
             title: 'No activity found',
-            subtitle: hasRefinement
-                ? 'No transaction matches the selected filters in $periodLabel.'
-                : 'Transactions matching $periodLabel will show here.',
+            subtitle: emptyText,
           )
         else
           ...groups.map(
@@ -2872,9 +2904,22 @@ class _ActivityTab extends StatelessWidget {
     return '';
   }
 
+  static double _moneyIn(List<TransactionRecord> transactions) {
+    return transactions
+        .where((transaction) => transaction.countsAsIncome)
+        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
+  }
+
+  static double _moneyOut(List<TransactionRecord> transactions) {
+    return transactions
+        .where((transaction) => transaction.countsAsExpense)
+        .fold<double>(0, (sum, transaction) => sum + transaction.amount);
+  }
+
   List<_TransactionGroup> _groupTransactions(
-    List<TransactionRecord> transactions,
-  ) {
+    List<TransactionRecord> transactions, {
+    bool byMonth = false,
+  }) {
     final sorted = [...transactions]
       ..sort(
         (a, b) =>
@@ -2883,7 +2928,8 @@ class _ActivityTab extends StatelessWidget {
     final byDay = <int, List<TransactionRecord>>{};
 
     for (final transaction in sorted) {
-      final day = _dateOnly(_localDate(transaction.displayDate));
+      final date = _localDate(transaction.displayDate);
+      final day = byMonth ? _monthOnly(date) : _dateOnly(date);
       byDay.putIfAbsent(day.millisecondsSinceEpoch, () => []).add(transaction);
     }
 
@@ -2893,6 +2939,7 @@ class _ActivityTab extends StatelessWidget {
               (entry) => _TransactionGroup(
                 date: DateTime.fromMillisecondsSinceEpoch(entry.key),
                 items: entry.value,
+                byMonth: byMonth,
               ),
             )
             .toList()
@@ -3078,8 +3125,8 @@ class _ActivitySearchField extends StatelessWidget {
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        labelText: 'Search Activity',
-        hintText: 'Category, note, account, person',
+        labelText: 'Search all history',
+        hintText: 'Note, category, account, person',
         prefixIcon: const Icon(Icons.search),
         suffixIcon: hasQuery
             ? IconButton(
@@ -3193,8 +3240,13 @@ class _ActivityGroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = _activityGroupTitle(group.date);
-    final dateLabel = DateFormat('MMM d, yyyy').format(group.date);
+    final count = group.items.length;
+    final title = group.byMonth
+        ? formatMonth(group.date)
+        : _activityGroupTitle(group.date);
+    final dateLabel = group.byMonth
+        ? '$count match${count == 1 ? '' : 'es'}'
+        : DateFormat('MMM d, yyyy').format(group.date);
 
     return Row(
       children: [
@@ -3244,10 +3296,18 @@ class _ActivityGroupHeader extends StatelessWidget {
 }
 
 class _TransactionGroup {
-  const _TransactionGroup({required this.date, required this.items});
+  const _TransactionGroup({
+    required this.date,
+    required this.items,
+    this.byMonth = false,
+  });
 
+  /// The day, or the first of the month when [byMonth] is set.
   final DateTime date;
   final List<TransactionRecord> items;
+
+  /// Search results are grouped by month rather than by day.
+  final bool byMonth;
 }
 
 class _FilterChipButton extends StatelessWidget {
