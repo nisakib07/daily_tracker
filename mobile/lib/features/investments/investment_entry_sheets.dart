@@ -806,7 +806,8 @@ class _NoInvestmentAccountsNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return const _InvestmentNotice(
       icon: Icons.account_balance_wallet_outlined,
-      message: 'No accounts found. Add or restore accounts before investing.',
+      message:
+          'No accounts to use. Add one from Your accounts on the dashboard first.',
     );
   }
 }

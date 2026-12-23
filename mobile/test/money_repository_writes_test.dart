@@ -119,6 +119,101 @@ void main() {
       expect(categories, ['Meals', 'Food']);
     });
   });
+
+  group('accounts', () {
+    test('with migration 006 adding an account is one call', () async {
+      useServer(_FakeSupabase());
+
+      await repository.createAccount(
+        name: 'City Bank',
+        type: 'bank',
+        openingBalance: 2500,
+      );
+
+      final call = server.rpcCalls.single;
+      expect(call['p_kind'], 'create_account');
+      final payload = call['p_payload'] as Map;
+      expect(payload['name'], 'City Bank');
+      expect(payload['type'], 'bank');
+      expect(payload['opening_balance'], 2500);
+      expect(server.writes, isEmpty);
+    });
+
+    test('without 006 an account is written directly, once', () async {
+      useServer(_FakeSupabase(rpcError: _unsupportedKind));
+      final create = _mutation('create_account', {
+        'name': ' Nagad ',
+        'type': 'wallet',
+        'opening_balance': 500,
+        'occurred_at': '2026-07-10T04:00:00.000Z',
+      });
+
+      await repository.executeMutation(create);
+      // A retry finds both rows there and adds nothing.
+      await repository.executeMutation(create);
+
+      final account = server.accounts.single;
+      expect(account['id'], create.id);
+      expect(account['name'], 'Nagad');
+      expect(account['type'], 'wallet');
+      expect(account['user_id'], 'me');
+      final opening = server.transactions.single;
+      expect(opening['id'], create.id);
+      expect(opening['type'], 'income');
+      expect(opening['amount'], 500);
+      expect(opening['to_account_id'], create.id);
+      expect(opening['category'], 'Balance Adjustment');
+      expect(opening['occurred_at'], '2026-07-10T04:00:00.000Z');
+      expect(server.rpcCalls, hasLength(1));
+    });
+
+    test('without migration 006 no starting balance adds no entry', () async {
+      useServer(_FakeSupabase(rpcError: _unsupportedKind));
+
+      await repository.executeMutation(
+        _mutation('create_account', {'name': 'Rocket', 'type': 'wallet'}),
+      );
+
+      expect(server.accounts, hasLength(1));
+      expect(server.transactions, isEmpty);
+    });
+
+    test('without 006 bank accounts and archiving ask for it', () async {
+      useServer(_FakeSupabase(rpcError: _unsupportedKind));
+      final mutations = [
+        _mutation('create_account', {'name': 'City Bank', 'type': 'bank'}),
+        _mutation('archive_account', {'account_id': 'a1', 'archived': true}),
+      ];
+
+      for (final mutation in mutations) {
+        Object? error;
+        try {
+          await repository.executeMutation(mutation);
+        } catch (caught) {
+          error = caught;
+        }
+        expect(error, isA<DatabaseUpdateNeededException>());
+        final failure = error!;
+        // It waits in Unsynced changes instead of being retried forever.
+        expect(isPermanentMutationError(failure), isTrue);
+        expect(
+          describeMutationFailure(failure, attempts: 1),
+          contains('scripts/006_manage_accounts.sql'),
+        );
+      }
+      expect(server.writes, isEmpty);
+    });
+
+    test('with migration 006 archiving is one call', () async {
+      useServer(_FakeSupabase());
+
+      await repository.setAccountArchived(accountId: 'a1', archived: true);
+
+      final call = server.rpcCalls.single;
+      expect(call['p_kind'], 'archive_account');
+      expect(call['p_payload'], {'account_id': 'a1', 'archived': true});
+    });
+  });
 }
 
 Future<void> _rename(MoneyRepository repository) {
@@ -184,6 +279,7 @@ class _FakeSupabase {
 
   final budgets = <Map<String, dynamic>>[];
   final transactions = <Map<String, dynamic>>[];
+  final accounts = <Map<String, dynamic>>[];
   final rpcCalls = <Map<String, dynamic>>[];
 
   /// The writes made to the tables, as "PATCH budgets".
@@ -210,7 +306,11 @@ class _FakeSupabase {
       return _json(request, {'applied': true, 'duplicate': false});
     }
 
-    final rows = path.last == 'budgets' ? budgets : transactions;
+    final rows = switch (path.last) {
+      'budgets' => budgets,
+      'accounts' => accounts,
+      _ => transactions,
+    };
     final filters = <String, String>{};
     request.url.queryParameters.forEach((key, value) {
       if (value.startsWith('eq.')) filters[key] = value.substring(3);
@@ -234,6 +334,17 @@ class _FakeSupabase {
     switch (request.method) {
       case 'POST':
         final body = jsonDecode(request.body);
+        final ids = rows.map((row) => row['id']).toSet();
+        for (final row in body is List ? body : [body]) {
+          // A primary key that's already taken, as Postgres refuses it.
+          if (ids.contains((row as Map<String, dynamic>)['id'])) {
+            const duplicate = {
+              'code': '23505',
+              'message': 'duplicate key value violates unique constraint',
+            };
+            return _json(request, duplicate, 409);
+          }
+        }
         for (final row in body is List ? body : [body]) {
           rows.add({'id': 'new-$_writeCount', ...row as Map<String, dynamic>});
         }

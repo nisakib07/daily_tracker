@@ -1322,7 +1322,7 @@ class _NoAccountsNotice extends StatelessWidget {
     return const AppInlineNotice(
       icon: Icons.account_balance_wallet_outlined,
       message:
-          'No accounts found. Create or restore accounts before adding transactions.',
+          'No accounts to use. Add one from Your accounts on the dashboard first.',
       color: AppTheme.neonRose,
     );
   }

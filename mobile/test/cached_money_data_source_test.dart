@@ -582,6 +582,19 @@ class _FakeMoneyDataSource
   }) => _unsupported();
 
   @override
+  Future<void> createAccount({
+    required String name,
+    required String type,
+    double openingBalance = 0,
+  }) => _unsupported();
+
+  @override
+  Future<void> setAccountArchived({
+    required String accountId,
+    required bool archived,
+  }) => _unsupported();
+
+  @override
   Future<void> createLoanTransaction({
     required String type,
     required double amount,

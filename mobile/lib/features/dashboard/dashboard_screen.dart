@@ -18,7 +18,10 @@ import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
+import '../accounts/account_create_sheet.dart';
 import '../accounts/account_edit_sheet.dart';
+import '../accounts/account_types.dart';
+import '../accounts/archived_accounts_screen.dart';
 import '../analytics/analytics_sheet.dart';
 import '../budget/budget_entry_sheet.dart';
 import '../investments/investment_entry_sheets.dart';
@@ -263,7 +266,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final saved = await showTransactionEntrySheet(
       context: context,
       kind: kind,
-      accounts: snapshot.accountBalances,
+      accounts: snapshot.activeAccountBalances,
       dataSource: widget.dataSource,
       // A day picked on the dashboard (null while it follows today, so a
       // new entry keeps the current time).
@@ -274,15 +277,52 @@ class _DashboardScreenState extends State<DashboardScreen>
     _refreshAfterMutation('Transaction saved');
   }
 
-  Future<void> _showAccountSheet(AccountBalance accountBalance) async {
-    final saved = await showAccountEditSheet(
+  Future<void> _showAccountSheet(
+    DashboardSnapshot snapshot,
+    AccountBalance accountBalance,
+  ) async {
+    final active = snapshot.activeAccountBalances;
+    final result = await showAccountEditSheet(
       context: context,
       accountBalance: accountBalance,
+      isOnlyActiveAccount:
+          active.length == 1 &&
+          active.first.account.id == accountBalance.account.id,
+      dataSource: widget.dataSource,
+    );
+
+    if (!mounted || result == null) return;
+    final name = accountBalance.account.name;
+    _refreshAfterMutation(switch (result) {
+      AccountEditResult.saved => 'Account updated',
+      AccountEditResult.archived => '$name archived',
+      AccountEditResult.restored => '$name restored',
+    });
+  }
+
+  Future<void> _showAddAccount(DashboardSnapshot snapshot) async {
+    final saved = await showAccountCreateSheet(
+      context: context,
+      existingNames: [for (final account in snapshot.accounts) account.name],
       dataSource: widget.dataSource,
     );
 
     if (!mounted || saved != true) return;
-    _refreshAfterMutation('Account updated');
+    _refreshAfterMutation('Account added');
+  }
+
+  Future<void> _showArchivedAccounts(DashboardSnapshot snapshot) {
+    return showArchivedAccountsScreen(
+      context: context,
+      accounts: [
+        for (final item in snapshot.accountBalances)
+          if (item.account.archived) item,
+      ],
+      onRestored: (item) {
+        _refreshAfterMutation('${item.account.name} restored');
+      },
+      dataSource: widget.dataSource,
+    );
   }
 
   Future<void> _showAnalytics() async {
@@ -299,7 +339,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _showSettings() async {
     var accounts = const <AccountBalance>[];
     try {
-      accounts = (await _snapshotFuture).accountBalances;
+      accounts = (await _snapshotFuture).activeAccountBalances;
     } catch (_) {
       // Settings still opens without accounts; the quick-add section just
       // shows its "add an account first" notice in that case.
@@ -403,7 +443,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final saved = await showLoanEntrySheet(
       context: context,
       action: action,
-      accounts: snapshot.accountBalances,
+      accounts: snapshot.activeAccountBalances,
       people: snapshot.people,
       initialPersonId: personId,
       transactions: snapshot.transactions,
@@ -421,7 +461,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final saved = await showEditTransactionSheet(
       context: context,
       transaction: transaction,
-      accounts: snapshot.accountBalances,
+      accounts: snapshot.accountsForEditing(transaction),
       people: snapshot.people,
       dataSource: widget.dataSource,
     );
@@ -455,7 +495,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _showInvestmentSheet(DashboardSnapshot snapshot) async {
     final saved = await showInvestmentEntrySheet(
       context: context,
-      accounts: snapshot.accountBalances,
+      accounts: snapshot.activeAccountBalances,
       dataSource: widget.dataSource,
     );
 
@@ -470,7 +510,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final saved = await showInvestmentFundsSheet(
       context: context,
       investment: investment,
-      accounts: snapshot.accountBalances,
+      accounts: snapshot.activeAccountBalances,
       dataSource: widget.dataSource,
     );
 
@@ -488,7 +528,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final saved = await showInvestmentReturnSheet(
       context: context,
       investments: activeInvestments,
-      accounts: snapshot.accountBalances,
+      accounts: snapshot.activeAccountBalances,
       selectedInvestment: investment,
       dataSource: widget.dataSource,
     );
@@ -790,7 +830,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 _DashboardOverview(
                                   snapshot: data,
                                   email: widget.user.email,
-                                  onEditAccount: _showAccountSheet,
+                                  onEditAccount: (item) {
+                                    _showAccountSheet(data, item);
+                                  },
+                                  onAddAccount: () => _showAddAccount(data),
+                                  onShowArchived: () {
+                                    _showArchivedAccounts(data);
+                                  },
                                 ),
                                 SizedBox(height: wide ? 20 : 16),
                                 _MonthlyStatsPanel(
@@ -1360,29 +1406,51 @@ class _DashboardOverview extends StatelessWidget {
     required this.snapshot,
     required this.email,
     required this.onEditAccount,
+    required this.onAddAccount,
+    required this.onShowArchived,
   });
 
   final DashboardSnapshot snapshot;
   final String? email;
   final ValueChanged<AccountBalance> onEditAccount;
+  final VoidCallback onAddAccount;
+  final VoidCallback onShowArchived;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 820;
+        final shown = snapshot.shownAccountBalances;
+        final archived = snapshot.accounts.where((item) => item.archived);
         final accounts = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _SectionTitle(
               title: 'Your accounts',
-              actionLabel: '${snapshot.accountBalances.length}',
+              actionLabel: '${shown.length}',
+              trailing: TextButton.icon(
+                key: const ValueKey('add-account-button'),
+                onPressed: onAddAccount,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add'),
+              ),
             ),
             const SizedBox(height: 10),
             _AccountGrid(
-              accounts: snapshot.accountBalances,
+              accounts: shown,
               onEdit: onEditAccount,
+              onAdd: onAddAccount,
             ),
+            if (archived.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              TextButton.icon(
+                key: const ValueKey('archived-accounts-button'),
+                onPressed: onShowArchived,
+                icon: const Icon(Icons.archive_outlined),
+                label: Text('Archived accounts (${archived.length})'),
+              ),
+            ],
           ],
         );
 
@@ -1618,10 +1686,13 @@ class _HeaderMetric extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title, this.actionLabel});
+  const _SectionTitle({required this.title, this.actionLabel, this.trailing});
 
   final String title;
   final String? actionLabel;
+
+  /// Shown after the count, such as an Add button.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1655,6 +1726,7 @@ class _SectionTitle extends StatelessWidget {
               ),
             ),
           ),
+        if (trailing != null) ...[const SizedBox(width: 4), trailing!],
       ],
     );
   }
@@ -1709,18 +1781,26 @@ class _WorkspaceHeader extends StatelessWidget {
 }
 
 class _AccountGrid extends StatelessWidget {
-  const _AccountGrid({required this.accounts, required this.onEdit});
+  const _AccountGrid({
+    required this.accounts,
+    required this.onEdit,
+    required this.onAdd,
+  });
 
   final List<AccountBalance> accounts;
   final ValueChanged<AccountBalance> onEdit;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     if (accounts.isEmpty) {
-      return const _EmptyCard(
+      return AppEmptyState(
         icon: Icons.account_balance_wallet_outlined,
         title: 'No accounts found',
-        subtitle: 'Accounts will appear here after signup or restore.',
+        message: 'Add cash, bKash, Nagad, a card or a bank account to start.',
+        actionLabel: 'Add Account',
+        onAction: onAdd,
+        compact: true,
       );
     }
 
@@ -1761,19 +1841,8 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (item.account.type) {
-      'cash' => AppTheme.neonEmerald,
-      'wallet' => AppTheme.neonCyan,
-      'card' => AppTheme.neonAmber,
-      _ => AppTheme.neonViolet,
-    };
-
-    final icon = switch (item.account.type) {
-      'cash' => Icons.payments_outlined,
-      'wallet' => Icons.account_balance_wallet_outlined,
-      'card' => Icons.credit_card,
-      _ => Icons.account_balance_outlined,
-    };
+    final color = accountTypeColor(item.account.type);
+    final icon = accountTypeIcon(item.account.type);
 
     return Semantics(
       button: true,
@@ -1840,7 +1909,11 @@ class _AccountCard extends StatelessWidget {
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 Text(
-                                  item.account.type.toUpperCase(),
+                                  [
+                                    accountTypeLabel(item.account.type),
+                                    // Shown only while it still holds money.
+                                    if (item.account.archived) 'archived',
+                                  ].join(' · ').toUpperCase(),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.labelSmall

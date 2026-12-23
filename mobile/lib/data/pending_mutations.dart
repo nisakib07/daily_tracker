@@ -141,6 +141,7 @@ DashboardSnapshot applyPendingMutations(
             name: text('name') ?? account.name,
             type: account.type,
             createdAt: account.createdAt,
+            archivedAt: account.archivedAt,
           );
         });
         final adjustment = _number(payload['adjustment_amount']);
@@ -155,6 +156,43 @@ DashboardSnapshot applyPendingMutations(
             at: mutation.createdAt,
           );
         }
+      case 'create_account':
+        // The server uses the mutation id for the account and for its
+        // starting balance, as for people.
+        if (!accounts.any((account) => account.id == mutation.id)) {
+          accounts.add(
+            Account(
+              id: mutation.id,
+              name: text('name') ?? '',
+              type: text('type') ?? 'cash',
+              createdAt: mutation.createdAt,
+            ),
+          );
+        }
+        if (_number(payload['opening_balance']) > 0) {
+          addTransaction(
+            type: 'income',
+            to: mutation.id,
+            category: 'Balance Adjustment',
+            amount: _number(payload['opening_balance']),
+          );
+        }
+      case 'archive_account':
+        final archived = payload['archived'] == true;
+        final archivedId = text('account_id');
+        _replaceWhere(accounts, (account) => account.id == archivedId, (
+          account,
+        ) {
+          return Account(
+            id: account.id,
+            name: account.name,
+            type: account.type,
+            createdAt: account.createdAt,
+            archivedAt: archived
+                ? account.archivedAt ?? mutation.createdAt
+                : null,
+          );
+        });
       case 'create_investment':
         if (!investments.any((item) => item.id == mutation.id)) {
           investments.insert(

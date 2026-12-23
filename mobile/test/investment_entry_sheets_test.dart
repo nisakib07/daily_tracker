@@ -89,10 +89,7 @@ void main() {
     await _pumpOnPhone(tester, const InvestmentEntrySheet(accounts: []));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('No accounts found. Add or restore accounts before investing.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('No accounts to use.'), findsOneWidget);
     var button = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Create Investment'),
     );
@@ -106,10 +103,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No active investments found.'), findsOneWidget);
-    expect(
-      find.text('No accounts found. Add or restore accounts before investing.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('No accounts to use.'), findsOneWidget);
     button = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Record Return'),
     );

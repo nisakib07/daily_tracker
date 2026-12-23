@@ -6,12 +6,21 @@ class Account {
     required this.name,
     required this.type,
     required this.createdAt,
+    this.archivedAt,
   });
 
   final String id;
   final String name;
+
+  /// cash, wallet, card or bank (bank needs migration 006).
   final String type;
   final DateTime createdAt;
+
+  /// When it was archived: hidden from the dashboard and from new entries,
+  /// with its history kept. Null while it's in use.
+  final DateTime? archivedAt;
+
+  bool get archived => archivedAt != null;
 
   factory Account.fromJson(Map<String, dynamic> json) {
     return Account(
@@ -19,6 +28,8 @@ class Account {
       name: _string(json['name']),
       type: _string(json['type']),
       createdAt: _dateTime(json['created_at']),
+      // Only there from migration 006 on.
+      archivedAt: _nullableDateTime(json['archived_at']),
     );
   }
 
@@ -28,6 +39,7 @@ class Account {
       'name': name,
       'type': type,
       'created_at': createdAt.toIso8601String(),
+      'archived_at': archivedAt?.toIso8601String(),
     };
   }
 }

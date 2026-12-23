@@ -276,7 +276,7 @@ void main() {
 
       await _scrollToCategories(tester, find.text('Quick Add Shortcuts'));
       expect(
-        find.text('Add an account first to create quick add shortcuts.'),
+        find.textContaining('Add an account from the dashboard first'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
