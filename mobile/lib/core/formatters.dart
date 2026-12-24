@@ -19,6 +19,14 @@ String formatMoney(num value) {
   return '$sign৳${_paisaFormat.format(whole / 100)}';
 }
 
+final NumberFormat _compactFormat = NumberFormat.compact(locale: 'en_US');
+
+/// Short Taka for chart scales: ৳850, ৳12K, ৳1.2M.
+String formatCompactMoney(num value) {
+  final sign = value < 0 ? '-' : '';
+  return '$sign৳${_compactFormat.format(value.abs())}';
+}
+
 String formatShortDate(DateTime value) {
   return DateFormat('MMM d').format(value);
 }

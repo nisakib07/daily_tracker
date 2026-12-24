@@ -1,14 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart';
 import '../../data/budget_advisor.dart';
+import '../../data/budget_status.dart';
 import '../../data/financial_health.dart';
 import '../../data/money_repository.dart';
+import '../../data/monthly_totals.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
+
+part 'analytics_month_picker.dart';
+part 'analytics_trends.dart';
 
 Future<void> showAnalyticsSheet({
   required BuildContext context,
@@ -22,8 +29,15 @@ Future<void> showAnalyticsSheet({
   );
 }
 
-class AnalyticsSheet extends StatelessWidget {
-  const AnalyticsSheet({super.key, required this.snapshot, this.now});
+/// Analytics for any month (review 9.3): the month picked at the top,
+/// trends for the months up to it, and how things stand now.
+class AnalyticsSheet extends StatefulWidget {
+  const AnalyticsSheet({
+    super.key,
+    required this.snapshot,
+    this.now,
+    this.initialMonth,
+  });
 
   final DashboardSnapshot snapshot;
 
@@ -31,12 +45,106 @@ class AnalyticsSheet extends StatelessWidget {
   /// it to a given day of the month.
   final DateTime? now;
 
+  /// The month to open on. Defaults to the current month.
+  final DateTime? initialMonth;
+
+  @override
+  State<AnalyticsSheet> createState() => _AnalyticsSheetState();
+}
+
+class _AnalyticsSheetState extends State<AnalyticsSheet> {
+  late DateTime _now;
+  late MonthlyHistory _history;
+  late _OverallAnalytics _overall;
+
+  /// Each month's report, worked out the first time it's shown and kept
+  /// until the data changes, so build() never goes through the history.
+  final _reports = <DateTime, _AnalyticsData>{};
+
+  /// The month Analytics shows. It's Analytics' own: Activity, the Monthly
+  /// snapshot and Budget keep their own months (review 5.7).
+  late DateTime _month;
+  var _trendMonths = 6;
+  String? _trendCategory;
+
+  DateTime get _currentMonth => monthOf(_now);
+
+  /// The earliest month the picker offers: the first with entries.
+  DateTime get _earliestMonth {
+    final first = _history.firstMonth;
+    if (first == null || first.isAfter(_currentMonth)) return _currentMonth;
+    return first;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+    _month = _clampMonth(widget.initialMonth ?? _now);
+  }
+
+  @override
+  void didUpdateWidget(AnalyticsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.snapshot, widget.snapshot) ||
+        oldWidget.now != widget.now) {
+      _prepare();
+      _month = _clampMonth(_month);
+    }
+  }
+
+  /// Works out what depends only on the data, once per data change.
+  void _prepare() {
+    _now = widget.now ?? DateTime.now();
+    _history = MonthlyHistory.fromTransactions(widget.snapshot.transactions);
+    _overall = _OverallAnalytics.fromSnapshot(widget.snapshot, now: _now);
+    _reports.clear();
+  }
+
+  DateTime _clampMonth(DateTime month) {
+    final first = monthOf(month);
+    if (first.isAfter(_currentMonth)) return _currentMonth;
+    if (first.isBefore(_earliestMonth)) return _earliestMonth;
+    return first;
+  }
+
+  void _showMonth(DateTime month) {
+    setState(() => _month = _clampMonth(month));
+  }
+
+  Future<void> _pickMonth() async {
+    final picked = await _showMonthPicker(
+      context: context,
+      selected: _month,
+      earliest: _earliestMonth,
+      latest: _currentMonth,
+      hasData: _history.hasData,
+    );
+    if (!mounted || picked == null) return;
+    _showMonth(picked);
+  }
+
+  _AnalyticsData _reportFor(DateTime month) {
+    final cached = _reports[month];
+    if (cached != null) return cached;
+    final report = _AnalyticsData.forMonth(
+      history: _history,
+      budgets: widget.snapshot.budgets,
+      month: month,
+      now: _now,
+      investmentInsight: _overall.investmentInsight,
+    );
+    _reports[month] = report;
+    return report;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final analytics = _AnalyticsData.fromSnapshot(
-      snapshot,
-      now: now ?? DateTime.now(),
-    );
+    final report = _reportFor(_month);
+    var showHint = false;
+    if (isSameMonth(_month, _currentMonth)) {
+      showHint = shouldSuggestPreviousMonth(_history, _now);
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -51,77 +159,157 @@ class AnalyticsSheet extends StatelessWidget {
         children: [
           const Positioned.fill(child: AuroraBackground()),
           SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final horizontal = constraints.maxWidth < 360 ? 12.0 : 18.0;
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    key: const ValueKey('analytics-workspace'),
-                    constraints: const BoxConstraints(maxWidth: 960),
-                    child: ListView(
-                      key: const ValueKey('analytics-scroll-view'),
-                      padding: EdgeInsets.fromLTRB(
-                        horizontal,
-                        14,
-                        horizontal,
-                        24,
-                      ),
-                      children: [
-                        _AnalyticsHeader(month: analytics.now),
-                        const SizedBox(height: 18),
-                        _AnalyticsReportLayout(analytics: analytics),
-                      ],
-                    ),
+            child: Column(
+              children: [
+                _MonthBar(
+                  month: _month,
+                  earliest: _earliestMonth,
+                  latest: _currentMonth,
+                  onChanged: _showMonth,
+                  onPick: _pickMonth,
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final narrow = constraints.maxWidth < 360;
+                      final horizontal = narrow ? 12.0 : 18.0;
+                      return Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          key: const ValueKey('analytics-workspace'),
+                          constraints: const BoxConstraints(maxWidth: 960),
+                          child: ListView(
+                            key: const ValueKey('analytics-scroll-view'),
+                            padding: EdgeInsets.fromLTRB(
+                              horizontal,
+                              14,
+                              horizontal,
+                              24,
+                            ),
+                            children: [
+                              const _AnalyticsHeader(),
+                              if (showHint) ...[
+                                const SizedBox(height: 12),
+                                _earlyMonthHint(),
+                              ],
+                              const SizedBox(height: 18),
+                              _AnalyticsReportLayout(
+                                report: report,
+                                overall: _overall,
+                                trends: _TrendsCard(
+                                  history: _history,
+                                  month: _month,
+                                  now: _now,
+                                  monthCount: _trendMonths,
+                                  onMonthCountChanged: (count) {
+                                    setState(() => _trendMonths = count);
+                                  },
+                                  category: _trendCategory,
+                                  onCategoryChanged: (category) {
+                                    setState(() => _trendCategory = category);
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+
+  /// In the first days of a month there's almost nothing to report yet,
+  /// so last month is offered one tap away.
+  Widget _earlyMonthHint() {
+    final previous = addMonths(_currentMonth, -1);
+    final entries = _history.totalsFor(_currentMonth).entries;
+    final soFar = entries == 0
+        ? 'nothing entered yet'
+        : '$entries ${entries == 1 ? 'entry' : 'entries'} so far';
+    final month = DateFormat('MMMM').format(_currentMonth);
+    return AppInlineNotice(
+      key: const ValueKey('analytics-early-month-hint'),
+      icon: Icons.event_note_outlined,
+      message: '$month has just started ($soFar).',
+      color: AppTheme.neonCyan,
+      actionLabel: 'See ${DateFormat('MMMM').format(previous)}',
+      onAction: () => _showMonth(previous),
+    );
+  }
 }
 
 class _AnalyticsReportLayout extends StatelessWidget {
-  const _AnalyticsReportLayout({required this.analytics});
+  const _AnalyticsReportLayout({
+    required this.report,
+    required this.overall,
+    required this.trends,
+  });
 
-  final _AnalyticsData analytics;
+  final _AnalyticsData report;
+  final _OverallAnalytics overall;
+  final Widget trends;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 760;
-        final health = _HealthScoreCard(health: analytics.health);
-        final flow = _MonthlyFlowCard(analytics: analytics);
+        final gap = wide ? 14.0 : 12.0;
+        final flow = _MonthlyFlowCard(report: report);
+        final budget = _BudgetVsActualCard(report: report);
+        final insights = _InsightsCard(
+          month: report.month,
+          insights: report.insights,
+        );
+        final categories = _CategorySpendingCard(report: report);
+        final heatmap = _SpendingHeatmapCard(report: report);
+        const nowLabel = _SectionLabel(
+          key: ValueKey('analytics-section-now'),
+          title: 'Your money now',
+          subtitle:
+              'These don\'t change with the month picked above: '
+              'they use today\'s balance and the latest months.',
+        );
+        final health = _HealthScoreCard(
+          health: overall.health,
+          pickedMonth: report.month,
+        );
         final forecast = _CashFlowForecastCard(
-          forecast: analytics.cashFlowForecast,
+          forecast: overall.cashFlowForecast,
         );
-        final insights = _InsightsCard(insights: analytics.insights);
         final spendCuts = _SpendCutSuggestionsCard(
-          suggestions: analytics.spendCutSuggestions,
+          suggestions: overall.spendCutSuggestions,
         );
-        final categories = _CategorySpendingCard(rows: analytics.categoryRows);
-        final heatmap = _SpendingHeatmapCard(analytics: analytics);
 
         if (!wide) {
           return Column(
             children: [
-              health,
-              const SizedBox(height: 12),
               flow,
-              const SizedBox(height: 12),
-              forecast,
-              const SizedBox(height: 12),
+              SizedBox(height: gap),
+              trends,
+              SizedBox(height: gap),
               insights,
-              const SizedBox(height: 12),
-              spendCuts,
-              const SizedBox(height: 12),
+              SizedBox(height: gap),
               categories,
-              const SizedBox(height: 12),
+              SizedBox(height: gap),
+              budget,
+              SizedBox(height: gap),
               heatmap,
+              const SizedBox(height: 22),
+              nowLabel,
+              const SizedBox(height: 10),
+              health,
+              SizedBox(height: gap),
+              forecast,
+              SizedBox(height: gap),
+              spendCuts,
             ],
           );
         }
@@ -131,26 +319,37 @@ class _AnalyticsReportLayout extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: health),
-                const SizedBox(width: 14),
                 Expanded(child: flow),
+                SizedBox(width: gap),
+                Expanded(child: budget),
               ],
             ),
-            const SizedBox(height: 14),
-            forecast,
-            const SizedBox(height: 14),
+            SizedBox(height: gap),
+            trends,
+            SizedBox(height: gap),
             insights,
-            const SizedBox(height: 14),
-            spendCuts,
-            const SizedBox(height: 14),
+            SizedBox(height: gap),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: categories),
-                const SizedBox(width: 14),
+                SizedBox(width: gap),
                 Expanded(child: heatmap),
               ],
             ),
+            const SizedBox(height: 26),
+            nowLabel,
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: health),
+                SizedBox(width: gap),
+                Expanded(child: forecast),
+              ],
+            ),
+            SizedBox(height: gap),
+            spendCuts,
           ],
         );
       },
@@ -158,10 +357,45 @@ class _AnalyticsReportLayout extends StatelessWidget {
   }
 }
 
-class _AnalyticsHeader extends StatelessWidget {
-  const _AnalyticsHeader({required this.month});
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({super.key, required this.title, required this.subtitle});
 
-  final DateTime month;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnalyticsHeader extends StatelessWidget {
+  const _AnalyticsHeader();
 
   @override
   Widget build(BuildContext context) {
@@ -199,7 +433,7 @@ class _AnalyticsHeader extends StatelessWidget {
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
               ),
               Text(
-                'Health, cash flow, and spending signals',
+                'Any month, trends, health and cash flow',
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -208,33 +442,21 @@ class _AnalyticsHeader extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: AppTheme.neonCyan.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(
-              color: AppTheme.neonCyan.withValues(alpha: 0.14),
-            ),
-          ),
-          child: Text(
-            DateFormat('MMM yyyy').format(month),
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppTheme.neonCyan,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
       ],
     );
   }
 }
 
+/// The health score is always for the last full month, whatever month is
+/// picked: its cushion part uses today's balance and debts, which an older
+/// month's spending can't be scored against.
 class _HealthScoreCard extends StatelessWidget {
-  const _HealthScoreCard({required this.health});
+  const _HealthScoreCard({required this.health, required this.pickedMonth});
 
   final FinancialHealth health;
+
+  /// The month picked on Analytics, to say when the score is for another.
+  final DateTime pickedMonth;
 
   @override
   Widget build(BuildContext context) {
@@ -303,6 +525,17 @@ class _HealthScoreCard extends StatelessWidget {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                      if (!isSameMonth(health.month, pickedMonth))
+                        Text(
+                          'Always the last full month',
+                          key: const ValueKey('analytics-health-note'),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
                       const SizedBox(height: 4),
                       Text(
                         health.message,
@@ -447,17 +680,22 @@ class DottedProgressPlaceholder extends StatelessWidget {
 }
 
 class _MonthlyFlowCard extends StatelessWidget {
-  const _MonthlyFlowCard({required this.analytics});
+  const _MonthlyFlowCard({required this.report});
 
-  final _AnalyticsData analytics;
+  final _AnalyticsData report;
 
   @override
   Widget build(BuildContext context) {
-    final saved = analytics.thisMonthIncome - analytics.thisMonthExpense;
-    final savingRate = analytics.thisMonthIncome > 0
-        ? (saved / analytics.thisMonthIncome) * 100
-        : 0.0;
+    final totals = report.totals;
+    final saved = totals.saved;
+    final savingRate = totals.income > 0 ? (saved / totals.income) * 100 : 0.0;
     final savedColor = saved >= 0 ? AppTheme.neonEmerald : AppTheme.neonRose;
+    final incomeChange = report.comparison.incomeChange;
+    final spendingChange = report.comparison.spendingChange;
+    final changes = [
+      if (incomeChange != null) 'Income $incomeChange',
+      if (spendingChange != null) 'Spending $spendingChange',
+    ];
 
     return Card(
       key: const ValueKey('analytics-flow-card'),
@@ -471,7 +709,7 @@ class _MonthlyFlowCard extends StatelessWidget {
             _CardTitle(
               icon: Icons.waterfall_chart,
               title: 'Monthly Flow',
-              subtitle: formatMonth(analytics.now),
+              subtitle: report.monthLabel,
               color: AppTheme.neonCyan,
             ),
             const SizedBox(height: 12),
@@ -480,7 +718,7 @@ class _MonthlyFlowCard extends StatelessWidget {
                 Expanded(
                   child: _MetricTile(
                     label: 'Income',
-                    value: formatMoney(analytics.thisMonthIncome),
+                    value: formatMoney(totals.income),
                     color: AppTheme.neonEmerald,
                     icon: Icons.south_west,
                   ),
@@ -489,7 +727,7 @@ class _MonthlyFlowCard extends StatelessWidget {
                 Expanded(
                   child: _MetricTile(
                     label: 'Expense',
-                    value: formatMoney(analytics.thisMonthExpense),
+                    value: formatMoney(totals.expense),
                     color: AppTheme.neonRose,
                     icon: Icons.north_east,
                   ),
@@ -520,8 +758,180 @@ class _MonthlyFlowCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (changes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                changes.join(' · '),
+                key: const ValueKey('analytics-flow-change'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Budgets against what was spent in each budgeted category, for the
+/// picked month.
+class _BudgetVsActualCard extends StatelessWidget {
+  const _BudgetVsActualCard({required this.report});
+
+  final _AnalyticsData report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final budget = report.budget;
+    final lines = budget.lines;
+    final shown = lines.take(5).toList();
+    final used = budget.planned > 0 ? budget.spent / budget.planned : 0.0;
+
+    return Card(
+      key: const ValueKey('analytics-budget-card'),
+      elevation: 10,
+      shadowColor: AppTheme.neonCyan.withValues(alpha: 0.35),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _CardTitle(
+              icon: Icons.track_changes,
+              title: 'Budget vs Actual',
+              subtitle: report.monthLabel,
+              color: AppTheme.neonCyan,
+            ),
+            const SizedBox(height: 12),
+            if (lines.isEmpty)
+              AppInlineNotice(
+                icon: Icons.track_changes,
+                message: 'No budgets set for ${formatMonth(report.month)}.',
+                color: AppTheme.neonCyan,
+              )
+            else ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${formatMoney(budget.spent)} of '
+                      '${formatMoney(budget.planned)}',
+                      key: const ValueKey('analytics-budget-total'),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  Text('${(used * 100).round()}%', style: muted),
+                ],
+              ),
+              const SizedBox(height: 6),
+              _BudgetBar(progress: used, color: AppTheme.neonCyan),
+              const SizedBox(height: 14),
+              for (final line in shown)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _BudgetLineRow(line: line),
+                ),
+              if (lines.length > shown.length)
+                Text(
+                  '${lines.length - shown.length} more on the Budget tab',
+                  style: muted,
+                ),
+              if (budget.outside > 0.005)
+                Text(
+                  'Outside budgets: ${formatMoney(budget.outside)}',
+                  key: const ValueKey('analytics-budget-outside'),
+                  style: muted,
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BudgetLineRow extends StatelessWidget {
+  const _BudgetLineRow({required this.line});
+
+  final _BudgetLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = AppTheme.colorForLabel(line.category);
+    final over = line.spent - line.planned;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            Expanded(
+              child: Text(
+                line.category,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Text(
+              '${formatMoney(line.spent)} / ${formatMoney(line.planned)}',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _BudgetBar(
+          progress: line.planned > 0 ? line.spent / line.planned : 0,
+          color: over > 0.005 ? AppTheme.neonRose : color,
+        ),
+        if (over > 0.005) ...[
+          const SizedBox(height: 4),
+          Text(
+            '${formatMoney(over)} over',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: AppTheme.neonRose,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _BudgetBar extends StatelessWidget {
+  const _BudgetBar({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(99),
+      child: LinearProgressIndicator(
+        minHeight: 8,
+        value: progress.clamp(0, 1).toDouble(),
+        backgroundColor: color.withValues(alpha: 0.12),
+        valueColor: AlwaysStoppedAnimation(color),
       ),
     );
   }
@@ -625,8 +1035,9 @@ IconData _forecastIcon(_ForecastStatus status) {
 }
 
 class _InsightsCard extends StatelessWidget {
-  const _InsightsCard({required this.insights});
+  const _InsightsCard({required this.month, required this.insights});
 
+  final DateTime month;
   final List<_Insight> insights;
 
   @override
@@ -640,10 +1051,10 @@ class _InsightsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _CardTitle(
+            _CardTitle(
               icon: Icons.auto_awesome,
               title: 'Smart Insights',
-              subtitle: 'Updated from your transaction data',
+              subtitle: 'For ${formatMonth(month)}',
               color: AppTheme.neonAmber,
             ),
             const SizedBox(height: 12),
@@ -740,7 +1151,7 @@ class _SpendCutSuggestionsCard extends StatelessWidget {
             const _CardTitle(
               icon: Icons.savings_outlined,
               title: 'Where You Could Save',
-              subtitle: 'Based on your spending patterns',
+              subtitle: 'Based on this month and last',
               color: AppTheme.neonEmerald,
             ),
             const SizedBox(height: 12),
@@ -825,17 +1236,19 @@ class _SpendCutTile extends StatelessWidget {
 }
 
 class _CategorySpendingCard extends StatelessWidget {
-  const _CategorySpendingCard({required this.rows});
+  const _CategorySpendingCard({required this.report});
 
-  final List<_CategorySpend> rows;
+  final _AnalyticsData report;
 
   @override
   Widget build(BuildContext context) {
+    final rows = report.categoryRows;
     final maxAmount = rows.isEmpty
         ? 0.0
         : rows.first.amount == 0
         ? 1.0
         : rows.first.amount;
+    final monthName = formatMonth(report.month);
 
     return Card(
       key: const ValueKey('analytics-category-card'),
@@ -846,28 +1259,33 @@ class _CategorySpendingCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _CardTitle(
+            _CardTitle(
               icon: Icons.pie_chart_outline,
               title: 'Category Spending',
-              subtitle: 'Top expense categories this month',
+              subtitle: report.inProgress
+                  ? 'Top expense categories this month'
+                  : 'Top expense categories in $monthName',
               color: AppTheme.neonRose,
             ),
             const SizedBox(height: 12),
             if (rows.isEmpty)
-              const AppInlineNotice(
+              AppInlineNotice(
                 icon: Icons.receipt_long_outlined,
-                message: 'No expenses this month.',
+                message: report.inProgress
+                    ? 'No expenses this month.'
+                    : 'No expenses in $monthName.',
                 color: AppTheme.neonRose,
               )
             else
-              ...rows
-                  .take(6)
-                  .map(
-                    (row) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _CategoryBar(row: row, maxAmount: maxAmount),
-                    ),
+              for (final row in rows.take(6))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _CategoryBar(
+                    row: row,
+                    maxAmount: maxAmount,
+                    change: report.comparison.categoryChange(row.category),
                   ),
+                ),
           ],
         ),
       ),
@@ -876,10 +1294,17 @@ class _CategorySpendingCard extends StatelessWidget {
 }
 
 class _CategoryBar extends StatelessWidget {
-  const _CategoryBar({required this.row, required this.maxAmount});
+  const _CategoryBar({
+    required this.row,
+    required this.maxAmount,
+    required this.change,
+  });
 
   final _CategorySpend row;
   final double maxAmount;
+
+  /// "+18% vs Nov": the change from the month before, if there's one.
+  final String? change;
 
   @override
   Widget build(BuildContext context) {
@@ -924,19 +1349,32 @@ class _CategoryBar extends StatelessWidget {
             valueColor: AlwaysStoppedAnimation(color),
           ),
         ),
+        if (change != null) ...[
+          const SizedBox(height: 3),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              change!,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
 class _SpendingHeatmapCard extends StatelessWidget {
-  const _SpendingHeatmapCard({required this.analytics});
+  const _SpendingHeatmapCard({required this.report});
 
-  final _AnalyticsData analytics;
+  final _AnalyticsData report;
 
   @override
   Widget build(BuildContext context) {
-    final month = analytics.now;
+    final analytics = report;
+    final month = report.month;
     final firstDay = DateTime(month.year, month.month);
     final days = DateUtils.getDaysInMonth(month.year, month.month);
     final offset = firstDay.weekday % 7;
@@ -1384,108 +1822,191 @@ class _MetricTile extends StatelessWidget {
   }
 }
 
+/// The report for one month: everything on Analytics that follows the
+/// picked month.
 class _AnalyticsData {
   const _AnalyticsData({
+    required this.month,
     required this.now,
-    required this.health,
-    required this.cashFlowForecast,
-    required this.spendCutSuggestions,
+    required this.inProgress,
+    required this.totals,
+    required this.comparison,
     required this.insights,
     required this.categoryRows,
+    required this.budget,
     required this.dailySpending,
     required this.dailyTransactions,
     required this.dailyAverage,
-    required this.thisMonthIncome,
-    required this.thisMonthExpense,
-    required this.lastMonthExpense,
   });
 
-  /// The moment the report was worked out for; "this month" is its month.
+  /// The first day of the month reported on.
+  final DateTime month;
+
+  /// The moment the report was worked out.
   final DateTime now;
-  final FinancialHealth health;
-  final _CashFlowForecast cashFlowForecast;
-  final List<SpendCutSuggestion> spendCutSuggestions;
+
+  /// Whether [month] is the current month, still in progress.
+  final bool inProgress;
+  final MonthTotals totals;
+  final MonthComparison comparison;
   final List<_Insight> insights;
   final List<_CategorySpend> categoryRows;
+  final _BudgetVsActual budget;
   final Map<String, double> dailySpending;
   final Map<String, List<TransactionRecord>> dailyTransactions;
   final double dailyAverage;
-  final double thisMonthIncome;
-  final double thisMonthExpense;
-  final double lastMonthExpense;
 
-  factory _AnalyticsData.fromSnapshot(
-    DashboardSnapshot snapshot, {
+  /// "December 2026 so far" for the month in progress, else the month.
+  String get monthLabel {
+    return inProgress ? '${formatMonth(month)} so far' : formatMonth(month);
+  }
+
+  factory _AnalyticsData.forMonth({
+    required MonthlyHistory history,
+    required List<Budget> budgets,
+    required DateTime month,
     required DateTime now,
+    required _Insight? investmentInsight,
   }) {
-    final thisMonth = _monthOnly(now);
-    final lastMonth = DateTime(now.year, now.month - 1);
-    final thisMonthTx = snapshot.transactions
-        .where(
-          (transaction) => _isSameMonth(transaction.displayDate, thisMonth),
-        )
-        .toList();
-    final lastMonthTx = snapshot.transactions
-        .where(
-          (transaction) => _isSameMonth(transaction.displayDate, lastMonth),
-        )
-        .toList();
-
-    final thisMonthIncome = _sumIncome(thisMonthTx);
-    final thisMonthExpense = _sumExpense(thisMonthTx);
-    final lastMonthExpense = _sumExpense(lastMonthTx);
-
-    final categoryRows = _categorySpending(thisMonthTx);
-    final dailySpending = _dailySpending(thisMonthTx);
-    final dailyTransactions = _dailyExpenseTransactions(thisMonthTx);
-    final effectiveDays = _isSameMonth(now, thisMonth)
-        ? now.day
-        : DateUtils.getDaysInMonth(thisMonth.year, thisMonth.month);
+    final first = monthOf(month);
+    final inProgress = isSameMonth(first, now);
+    final totals = history.totalsFor(first);
+    final comparison = MonthComparison.of(history, first, now: now);
+    final entries = history.entriesIn(first);
+    final categoryRows = [
+      for (final item in totals.spendingByCategory.entries)
+        _CategorySpend(category: item.key, amount: item.value),
+    ];
+    categoryRows.sort((a, b) => b.amount.compareTo(a.amount));
+    final today = (now.isUtc ? now.toLocal() : now).day;
+    final effectiveDays = inProgress ? today : daysInMonth(first);
     final dailyAverage = effectiveDays > 0
-        ? thisMonthExpense / effectiveDays
+        ? totals.expense / effectiveDays
         : 0.0;
-    final health = calculateFinancialHealth(
-      transactions: snapshot.transactions,
-      budgets: snapshot.budgets,
-      currentBalance: snapshot.totalBalance,
-      outstandingDebt: snapshot.totalToPay,
-      now: now,
-    );
     final insights = _generateInsights(
-      snapshot: snapshot,
-      thisMonthTx: thisMonthTx,
-      lastMonthTx: lastMonthTx,
-      thisMonthIncome: thisMonthIncome,
-      thisMonthExpense: thisMonthExpense,
-      lastMonthExpense: lastMonthExpense,
+      totals: totals,
+      comparison: comparison,
+      previousMonth: history.totalsFor(addMonths(first, -1)),
       categoryRows: categoryRows,
+      inProgress: inProgress,
       now: now,
-    );
-    final cashFlowForecast = _calculateCashFlowForecast(
-      transactions: snapshot.transactions,
-      currentBalance: snapshot.totalBalance,
-      now: now,
-    );
-    final spendCutSuggestions = suggestSpendingCuts(
-      transactions: snapshot.transactions,
-      now: now,
+      investmentInsight: investmentInsight,
     );
 
     return _AnalyticsData(
+      month: first,
       now: now,
-      health: health,
-      cashFlowForecast: cashFlowForecast,
-      spendCutSuggestions: spendCutSuggestions,
+      inProgress: inProgress,
+      totals: totals,
+      comparison: comparison,
       insights: insights,
       categoryRows: categoryRows,
-      dailySpending: dailySpending,
-      dailyTransactions: dailyTransactions,
+      budget: _BudgetVsActual.of(budgets, totals),
+      dailySpending: _dailySpending(entries),
+      dailyTransactions: _dailyExpenseTransactions(entries),
       dailyAverage: dailyAverage,
-      thisMonthIncome: thisMonthIncome,
-      thisMonthExpense: thisMonthExpense,
-      lastMonthExpense: lastMonthExpense,
     );
   }
+}
+
+/// What on Analytics doesn't follow the picked month: the health score
+/// (the last full month), the forecast (from today's balance), spending
+/// tips (this month against last) and investments (all time). Worked out
+/// once per data change.
+class _OverallAnalytics {
+  const _OverallAnalytics({
+    required this.health,
+    required this.cashFlowForecast,
+    required this.spendCutSuggestions,
+    required this.investmentInsight,
+  });
+
+  factory _OverallAnalytics.fromSnapshot(
+    DashboardSnapshot snapshot, {
+    required DateTime now,
+  }) {
+    final balance = snapshot.totalBalance;
+    return _OverallAnalytics(
+      health: calculateFinancialHealth(
+        transactions: snapshot.transactions,
+        budgets: snapshot.budgets,
+        currentBalance: balance,
+        outstandingDebt: snapshot.totalToPay,
+        now: now,
+      ),
+      cashFlowForecast: _calculateCashFlowForecast(
+        transactions: snapshot.transactions,
+        currentBalance: balance,
+        now: now,
+      ),
+      spendCutSuggestions: suggestSpendingCuts(
+        transactions: snapshot.transactions,
+        now: now,
+      ),
+      investmentInsight: _investmentInsight(snapshot),
+    );
+  }
+
+  final FinancialHealth health;
+  final _CashFlowForecast cashFlowForecast;
+  final List<SpendCutSuggestion> spendCutSuggestions;
+  final _Insight? investmentInsight;
+}
+
+/// One budgeted category: its budget and what was spent in it.
+class _BudgetLine {
+  const _BudgetLine({
+    required this.category,
+    required this.planned,
+    required this.spent,
+  });
+
+  final String category;
+  final double planned;
+  final double spent;
+}
+
+/// A month's budgets against its spending, as on the Budget tab: by the
+/// category each expense was saved under (Mimi-time spending under Mimi).
+class _BudgetVsActual {
+  const _BudgetVsActual({
+    required this.lines,
+    required this.planned,
+    required this.spent,
+    required this.outside,
+  });
+
+  factory _BudgetVsActual.of(List<Budget> budgets, MonthTotals totals) {
+    final lines = [
+      for (final item in budgetsForMonth(budgets, totals.month).entries)
+        _BudgetLine(
+          category: item.key,
+          planned: item.value,
+          spent: totals.spentIn(item.key),
+        ),
+    ];
+    // Most used first, so categories over budget lead.
+    lines.sort((a, b) => (b.spent / b.planned).compareTo(a.spent / a.planned));
+    final planned = lines.fold(0.0, (sum, line) => sum + line.planned);
+    final spent = lines.fold(0.0, (sum, line) => sum + line.spent);
+    final outside = totals.expense - spent;
+    return _BudgetVsActual(
+      lines: lines,
+      planned: planned,
+      spent: spent,
+      outside: outside > 0 ? outside : 0.0,
+    );
+  }
+
+  /// Budgeted categories, most used first.
+  final List<_BudgetLine> lines;
+
+  /// The month's budgets added up, and what was spent in their categories.
+  final double planned;
+  final double spent;
+
+  /// Spending in categories without a budget.
+  final double outside;
 }
 
 class _Insight {
@@ -1652,19 +2173,24 @@ _CashFlowForecast _calculateCashFlowForecast({
   );
 }
 
+/// Smart Insights for one month. For the month in progress it compares the
+/// month so far with the same days of last month; for a finished month,
+/// the whole month with the whole month before.
 List<_Insight> _generateInsights({
-  required DashboardSnapshot snapshot,
-  required List<TransactionRecord> thisMonthTx,
-  required List<TransactionRecord> lastMonthTx,
-  required double thisMonthIncome,
-  required double thisMonthExpense,
-  required double lastMonthExpense,
+  required MonthTotals totals,
+  required MonthComparison comparison,
+  required MonthTotals previousMonth,
   required List<_CategorySpend> categoryRows,
+  required bool inProgress,
   required DateTime now,
+  required _Insight? investmentInsight,
 }) {
   final insights = <_Insight>[];
+  final monthName = formatMonth(totals.month);
+  final income = totals.income;
+  final expense = totals.expense;
 
-  if (thisMonthTx.isEmpty) {
+  if (totals.isEmpty && inProgress) {
     insights.add(
       const _Insight(
         title: 'Start tracking this month',
@@ -1674,16 +2200,26 @@ List<_Insight> _generateInsights({
         priority: 10,
       ),
     );
+  } else if (totals.isEmpty) {
+    insights.add(
+      _Insight(
+        title: 'Nothing recorded in $monthName',
+        description: 'No income or spending was entered that month.',
+        icon: Icons.event_busy_outlined,
+        color: AppTheme.neonCyan,
+        priority: 10,
+      ),
+    );
   }
 
-  if (categoryRows.isNotEmpty && thisMonthExpense > 0) {
+  if (categoryRows.isNotEmpty && expense > 0) {
     final top = categoryRows.first;
-    final percent = ((top.amount / thisMonthExpense) * 100).round();
+    final percent = ((top.amount / expense) * 100).round();
+    final share = '$percent% of ${inProgress ? 'this month' : monthName}';
     insights.add(
       _Insight(
         title: 'Top spending: ${top.category}',
-        description:
-            '$percent% of this month expenses, ${formatMoney(top.amount)}.',
+        description: "$share's spending, ${formatMoney(top.amount)}.",
         icon: Icons.pie_chart_outline,
         color: AppTheme.neonCyan,
         priority: 8,
@@ -1691,9 +2227,8 @@ List<_Insight> _generateInsights({
     );
   }
 
-  if (thisMonthIncome > 0) {
-    final savingsRate =
-        ((thisMonthIncome - thisMonthExpense) / thisMonthIncome) * 100;
+  if (income > 0) {
+    final savingsRate = ((income - expense) / income) * 100;
     if (savingsRate >= 20) {
       insights.add(
         _Insight(
@@ -1708,8 +2243,7 @@ List<_Insight> _generateInsights({
       insights.add(
         _Insight(
           title: 'Spending more than earning',
-          description:
-              'Shortfall is ${formatMoney((thisMonthExpense - thisMonthIncome).abs())}.',
+          description: 'Shortfall is ${formatMoney((expense - income).abs())}.',
           icon: Icons.warning_amber_rounded,
           color: AppTheme.neonRose,
           priority: 10,
@@ -1718,34 +2252,30 @@ List<_Insight> _generateInsights({
     }
   }
 
-  // Like for like: this month so far against the same days of last month.
-  // Comparing a partial month with the whole of last month praised
-  // "Spending down" for most of every month.
-  final lastMonth = DateTime(now.year, now.month - 1);
-  final lastMonthDays = DateUtils.getDaysInMonth(
-    lastMonth.year,
-    lastMonth.month,
-  );
-  final daysSoFar = now.day > lastMonthDays ? lastMonthDays : now.day;
-  var lastMonthToDate = 0.0;
-  for (final transaction in lastMonthTx) {
-    if (!transaction.countsAsExpense) continue;
-    final date = transaction.displayDate;
-    final day = (date.isUtc ? date.toLocal() : date).day;
-    if (day <= daysSoFar) lastMonthToDate += transaction.amount;
+  // Like for like while the month is in progress: the month so far against
+  // the same days of last month (comparison.previous). Comparing a part
+  // month with the whole of last month praised "Spending down" for most of
+  // every month.
+  final before = comparison.previous.expense;
+  final days = comparison.previousDays;
+  final String versus;
+  if (days == null) {
+    versus = 'in ${formatMonth(comparison.previousMonth)}';
+  } else if (days == 1) {
+    versus = 'on the 1st of last month';
+  } else {
+    versus = 'in the first $days days of last month';
   }
-  final period = daysSoFar == 1 ? 'on the 1st' : 'in the first $daysSoFar days';
 
   var spendingDown = false;
-  if (lastMonthToDate > 0) {
-    final change =
-        ((thisMonthExpense - lastMonthToDate) / lastMonthToDate) * 100;
+  if (before > 0) {
+    final change = ((expense - before) / before) * 100;
     if (change > 20) {
-      final amount = formatMoney(thisMonthExpense - lastMonthToDate);
+      final amount = formatMoney(expense - before);
       insights.add(
         _Insight(
           title: 'Spending up ${change.round()}%',
-          description: '$amount more than $period of last month.',
+          description: '$amount more than $versus.',
           icon: Icons.trending_up,
           color: AppTheme.neonAmber,
           priority: 7,
@@ -1753,11 +2283,11 @@ List<_Insight> _generateInsights({
       );
     } else if (change < -20) {
       spendingDown = true;
-      final amount = formatMoney(lastMonthToDate - thisMonthExpense);
+      final amount = formatMoney(before - expense);
       insights.add(
         _Insight(
           title: 'Spending down ${change.abs().round()}%',
-          description: '$amount less than $period of last month.',
+          description: '$amount less than $versus.',
           icon: Icons.trending_down,
           color: AppTheme.neonEmerald,
           priority: 7,
@@ -1766,15 +2296,16 @@ List<_Insight> _generateInsights({
     }
   }
 
-  final investmentInsight = _investmentInsight(snapshot);
   if (investmentInsight != null) insights.add(investmentInsight);
 
-  // Month-end projection: spent so far, plus what last month spent in the
-  // days still to come. A daily rate from this month alone exploded early
-  // on (rent on the 1st times 31 days). Held back for the first week, and
-  // never shown next to "Spending down".
-  if (!spendingDown && now.day >= 7 && lastMonthExpense > 0) {
-    final projected = thisMonthExpense + (lastMonthExpense - lastMonthToDate);
+  // Month-end projection, for the month in progress only: spent so far,
+  // plus what last month spent in the days still to come. A daily rate from
+  // this month alone exploded early on (rent on the 1st times 31 days).
+  // Held back for the first week, and never shown next to "Spending down".
+  final today = (now.isUtc ? now.toLocal() : now).day;
+  final lastMonthExpense = previousMonth.expense;
+  if (inProgress && !spendingDown && today >= 7 && lastMonthExpense > 0) {
+    final projected = expense + (lastMonthExpense - before);
     if (projected > lastMonthExpense * 1.2) {
       insights.add(
         _Insight(
@@ -1865,41 +2396,6 @@ _Insight? _investmentInsight(DashboardSnapshot snapshot) {
   );
 }
 
-/// Real income only: balance adjustments change a balance but aren't money
-/// earned, so every analytics figure leaves them out.
-double _sumIncome(Iterable<TransactionRecord> transactions) {
-  return transactions
-      .where((transaction) => transaction.countsAsIncome)
-      .fold<double>(0, (total, transaction) => total + transaction.amount);
-}
-
-/// Real spending only; see [_sumIncome].
-double _sumExpense(Iterable<TransactionRecord> transactions) {
-  return transactions
-      .where((transaction) => transaction.countsAsExpense)
-      .fold<double>(0, (total, transaction) => total + transaction.amount);
-}
-
-List<_CategorySpend> _categorySpending(List<TransactionRecord> transactions) {
-  final spending = <String, double>{};
-  for (final transaction in transactions) {
-    if (!transaction.countsAsExpense) continue;
-    final category = (transaction.category ?? '').trim().isEmpty
-        ? 'Uncategorized'
-        : transaction.category!.trim();
-    spending[category] = (spending[category] ?? 0) + transaction.amount;
-  }
-
-  final rows =
-      spending.entries
-          .map(
-            (entry) => _CategorySpend(category: entry.key, amount: entry.value),
-          )
-          .toList()
-        ..sort((a, b) => b.amount.compareTo(a.amount));
-  return rows;
-}
-
 Map<String, double> _dailySpending(List<TransactionRecord> transactions) {
   final spending = <String, double>{};
   for (final transaction in transactions) {
@@ -1946,17 +2442,6 @@ Color _heatColor(double amount, double maxAmount) {
 
 String _dateKey(DateTime value) {
   return DateFormat('yyyy-MM-dd').format(value);
-}
-
-DateTime _monthOnly(DateTime value) {
-  final local = value.isUtc ? value.toLocal() : value;
-  return DateTime(local.year, local.month);
-}
-
-bool _isSameMonth(DateTime a, DateTime b) {
-  final first = _monthOnly(a);
-  final second = _monthOnly(b);
-  return first.year == second.year && first.month == second.month;
 }
 
 bool _isSameDay(DateTime a, DateTime b) {
