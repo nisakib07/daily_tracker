@@ -246,8 +246,7 @@ class _RecurringRuleFormState extends State<RecurringRuleForm> {
       _type = type;
       _category = null;
       _categories = const [];
-      if (_isTransfer &&
-          (_toAccountId == null || _toAccountId == _accountId)) {
+      if (_isTransfer && (_toAccountId == null || _toAccountId == _accountId)) {
         _toAccountId = _firstAccountExcept(_accountId);
       }
     });
@@ -655,8 +654,7 @@ class _RecurringRuleFormState extends State<RecurringRuleForm> {
     final today = _today;
     final first = recurringDateLabel(dates.first, today);
     final rest = dates.skip(1).map(formatShortDate).join(', ');
-    final short =
-        _dayOfMonth >= 29 && _frequency != RecurringFrequency.weekly
+    final short = _dayOfMonth >= 29 && _frequency != RecurringFrequency.weekly
         ? ' In shorter months it falls on the last day.'
         : '';
     final end = describeRecurringEnd(draft);

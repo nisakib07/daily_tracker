@@ -441,8 +441,7 @@ BudgetSuggestion suggestBudgets({
   // doesn't make the rent smaller. Only the rest is scaled down.
   final fixed = {
     for (final entry in avgCategorySpend.entries)
-      if (isFixedCostCategory(entry.key) ||
-          fixedCategories.contains(entry.key))
+      if (isFixedCostCategory(entry.key) || fixedCategories.contains(entry.key))
         entry.key: entry.value,
   };
   final fixedTotal = fixed.values.fold(0.0, (a, b) => a + b);

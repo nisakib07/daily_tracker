@@ -422,7 +422,8 @@ void main() {
       expect(rule.type, 'expense');
       expect(rule.amount, 1200);
       expect(rule.note, 'Internet');
-      expect(rule.fromAccountId, 'bkash');
+      final first = source.snapshot.activeAccountBalances.first.account.id;
+      expect(rule.fromAccountId, first);
       expect(rule.category, isNotNull);
       expect(rule.frequency, RecurringFrequency.monthly);
       expect(rule.dayOfMonth, 5);

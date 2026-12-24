@@ -76,6 +76,24 @@ void main() {
       expect(suggestion.amounts, {'Basha bhara': 15000, 'Bazar': 9000});
       expect(suggestion.summary, contains('Basha bhara stays as it is'));
     });
+
+    test('a recurring expense is kept whatever its name', () {
+      final transactions = [
+        _ago('salary', 'income', 30000, 25, 'Salary'),
+        _ago('flat', 'expense', 15000, 20, 'Flat'),
+        for (var day = 1; day <= 30; day++)
+          _ago('food-$day', 'expense', 500, day, 'Food'),
+      ];
+
+      final plain = suggestBudgets(transactions: transactions);
+      final recurring = suggestBudgets(
+        transactions: transactions,
+        fixedCategories: {'Flat'},
+      );
+
+      expect(plain.amounts['Flat'], lessThan(15000));
+      expect(recurring.amounts, {'Flat': 15000, 'Food': 9000});
+    });
   });
 
   group('fixed costs in Banglish and Bangla', () {

@@ -420,11 +420,8 @@ typedef RecurringMutation = ({
 });
 
 /// Adds [rule]; the rule's id is the mutation id.
-RecurringMutation recurringCreateMutation(RecurringRule rule) => (
-  kind: 'create_recurring_rule',
-  id: rule.id,
-  payload: rule.toPayload(),
-);
+RecurringMutation recurringCreateMutation(RecurringRule rule) =>
+    (kind: 'create_recurring_rule', id: rule.id, payload: rule.toPayload());
 
 /// Saves every value of [rule].
 RecurringMutation recurringUpdateMutation(RecurringRule rule) => (
@@ -433,18 +430,12 @@ RecurringMutation recurringUpdateMutation(RecurringRule rule) => (
   payload: {'rule_id': rule.id, ...rule.toPayload()},
 );
 
-RecurringMutation recurringDeleteMutation(String ruleId) => (
-  kind: 'delete_recurring_rule',
-  id: null,
-  payload: {'rule_id': ruleId},
-);
+RecurringMutation recurringDeleteMutation(String ruleId) =>
+    (kind: 'delete_recurring_rule', id: null, payload: {'rule_id': ruleId});
 
 /// Adds [entry] under its own id ([RecurringEntry.id]).
-RecurringMutation recurringAddMutation(RecurringEntry entry) => (
-  kind: 'add_recurring',
-  id: entry.id,
-  payload: entry.toPayload(),
-);
+RecurringMutation recurringAddMutation(RecurringEntry entry) =>
+    (kind: 'add_recurring', id: entry.id, payload: entry.toPayload());
 
 RecurringMutation recurringSkipMutation(String ruleId, DateTime date) => (
   kind: 'skip_recurring',

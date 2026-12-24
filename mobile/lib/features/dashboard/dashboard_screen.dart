@@ -617,11 +617,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           added.add(recurringEntryLabel(item.rule, item.rule.amount));
         } catch (error, stackTrace) {
           // Tried again the next time the app opens.
-          AppLogger.error(
-            'Could not add a recurring entry',
-            error,
-            stackTrace,
-          );
+          AppLogger.error('Could not add a recurring entry', error, stackTrace);
           break;
         }
       }
@@ -735,8 +731,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       dataSource: widget.dataSource,
       fixedCategories: {
         for (final state in snapshot.recurringOverview(_now()).rules)
-          if (state.runs && state.rule.type == 'expense')
-            ?state.rule.category,
+          if (state.runs && state.rule.type == 'expense') ?state.rule.category,
       },
     );
 

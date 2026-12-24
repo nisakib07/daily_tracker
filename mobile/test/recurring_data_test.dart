@@ -193,9 +193,7 @@ void main() {
 
     test('pausing, resuming and deleting show at once', () {
       final paused = applyPendingMutations(_snapshot(rules: [_rent()]), [
-        _queued(
-          recurringUpdateMutation(_rent(pausedAt: DateTime(2027, 1, 2))),
-        ),
+        _queued(recurringUpdateMutation(_rent(pausedAt: DateTime(2027, 1, 2)))),
       ]);
       expect(paused.recurringRules.single.paused, isTrue);
 
@@ -322,18 +320,19 @@ class _FakeServer {
     if (path.contains('rpc')) {
       rpcCalls.add(jsonDecode(request.body) as Map<String, dynamic>);
       final error = rpcError;
-      if (error != null) return _json(error, 400);
-      return _json({'applied': true, 'duplicate': false}, 200);
+      if (error != null) return _json(request, error, 400);
+      return _json(request, {'applied': true, 'duplicate': false}, 200);
     }
     if (request.method != 'GET') tableWrites.add(path.last);
-    return _json(<Object>[], 200);
+    return _json(request, <Object>[], 200);
   }
 
-  http.Response _json(Object body, int status) {
+  http.Response _json(http.Request request, Object body, int status) {
     return http.Response(
       jsonEncode(body),
       status,
-      headers: {'content-type': 'application/json'},
+      headers: {'content-type': 'application/json; charset=utf-8'},
+      request: request,
     );
   }
 }
