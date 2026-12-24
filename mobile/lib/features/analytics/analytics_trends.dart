@@ -234,9 +234,7 @@ class _TrendsCardState extends State<_TrendsCard> {
                 series: [
                   _TrendSeries(
                     color: AppTheme.colorForLabel(category),
-                    values: [
-                      for (final item in months) item.spentIn(category),
-                    ],
+                    values: [for (final item in months) item.spentIn(category)],
                   ),
                 ],
                 selectedIndex: index,
@@ -540,7 +538,7 @@ class _TrendBarChart extends StatelessWidget {
     required this.semanticLabelFor,
   });
 
-  /// Each month's tap target is keyed '<prefix>-yyyy-MM'.
+  /// Each month's tap target is keyed `<prefix>-yyyy-MM`.
   final String barKeyPrefix;
   final List<DateTime> months;
   final List<_TrendSeries> series;

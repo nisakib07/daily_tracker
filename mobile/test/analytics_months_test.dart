@@ -281,9 +281,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.bySemanticsLabel(
-          'January 2026: income ৳0, spending ৳0, saved ৳0',
-        ),
+        find.bySemanticsLabel('January 2026: income ৳0, spending ৳0, saved ৳0'),
         findsOneWidget,
       );
 
