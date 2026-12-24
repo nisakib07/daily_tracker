@@ -65,30 +65,6 @@ jobs:
       - name: Test
         run: flutter test
 
-      - name: TEMP failure details
-        if: failure()
-        run: |
-          {
-            echo "== format"
-            git diff -- '*.dart'
-            echo "== analyze"
-            flutter analyze 2>&1 | tail -n 60
-            echo "== test"
-            flutter test --reporter expanded 2>&1 \
-              | awk '!/^[0-9][0-9]:[0-9][0-9] \+[0-9]+/ || /\[E\]$/' \
-              | grep -v -E '^#[0-9]+ +.*\((package:(flutter|flutter_test|test_api|matcher|stack_trace|fake_async)/|dart:)' \
-              | grep -v '<asynchronous suspension>' \
-              | head -n 400
-          } > /tmp/dbg.txt 2>&1 || true
-          gzip -9 < /tmp/dbg.txt | base64 -w0 > /tmp/dbg.b64
-          split -b 3800 -d -a 2 /tmp/dbg.b64 /tmp/dbgpart
-          i=0
-          for f in /tmp/dbgpart*; do
-            [ $i -ge 10 ] && break
-            echo "::notice title=dbg$i::$(cat "$f")"
-            i=$((i+1))
-          done
-
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
   # of the web app are made here and served locally with

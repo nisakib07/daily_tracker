@@ -4,8 +4,8 @@
 -- again. Optional: without it the app adds the same rows by writing the
 -- tables directly, in more requests.
 --
--- Adds one function and changes nothing else: no table, no row, and
--- apply_money_mutation are touched.
+-- Adds one function (and accounts.archived_at, only if 006 wasn't run).
+-- No row is changed and apply_money_mutation isn't touched.
 --
 -- restore_backup(p_backup jsonb) adds the rows of a backup that aren't
 -- saved yet, keeping their ids and timestamps, so balances (which are
