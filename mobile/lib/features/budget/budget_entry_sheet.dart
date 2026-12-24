@@ -11,6 +11,7 @@ import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_form_page.dart';
+import '../../shared/widgets/app_state_widgets.dart';
 
 Future<bool?> showBudgetEntrySheet({
   required BuildContext context,
@@ -67,6 +68,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
   bool _isSaving = false;
   bool _isSuggesting = false;
   String? _error;
+
+  /// Shown after Copy last month, in the form rather than a snack bar,
+  /// which would cover the Save button.
+  String? _copiedMessage;
   String? _categoryError;
 
   @override
@@ -194,16 +199,11 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
         entry.value.text = _initialText(previous[entry.key]);
       }
       _error = null;
-    });
-    final count = previous.length;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
+      final count = previous.length;
+      _copiedMessage =
           'Filled in $count budget${count == 1 ? '' : 's'} from last month. '
-          'Save to keep them.',
-        ),
-      ),
-    );
+          'Save to keep them.';
+    });
   }
 
   double get _plannedTotal {
@@ -377,6 +377,15 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
                     icon: Icons.account_balance_wallet_outlined,
                     color: AppTheme.neonCyan,
                   ),
+                  if (_copiedMessage case final message?) ...[
+                    const SizedBox(height: 12),
+                    AppInlineNotice(
+                      key: const ValueKey('budget-copied-notice'),
+                      icon: Icons.content_copy_outlined,
+                      message: message,
+                      color: AppTheme.neonCyan,
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   _BudgetPlanSummary(
                     total: _plannedTotal,

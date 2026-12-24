@@ -141,7 +141,18 @@ void main() {
         '1200',
       );
       final close = find.text('Close after return');
-      await tester.ensureVisible(close);
+      // The form is a lazy list, so on a small phone the switch isn't built
+      // until it's scrolled to.
+      await tester.scrollUntilVisible(
+        close,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(close);
       await tester.pumpAndSettle();

@@ -1731,7 +1731,7 @@ Map<String, dynamic> investmentUpdatePayload({
     'investment_id': investmentId,
     if (name != null) 'name': name.trim(),
     if (description != null) 'description': description.trim(),
-    if (status != null) 'status': status,
+    'status': ?status,
   };
 }
 
