@@ -84,6 +84,7 @@ void main() {
         'Bhara',
         'Basha bhara',
         'basha vara',
+        'Basa vhara',
         'Bashabhara',
         'Ghor Bhara',
         'ভাড়া',

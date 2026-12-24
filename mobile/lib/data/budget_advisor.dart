@@ -241,7 +241,7 @@ Set<String> _spelled(Iterable<String> words) => {
 };
 
 /// Rent, and the Banglish and Bangla for it.
-final _rentWords = _spelled(['ভাড়া', 'bhara', 'vara']);
+final _rentWords = _spelled(['ভাড়া', 'bhara', 'vhara', 'vara']);
 
 final _fixedCostWords = _spelled([
   // English

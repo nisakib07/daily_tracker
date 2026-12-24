@@ -55,18 +55,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: TEMP lock diff
-        run: |
-          git diff -- pubspec.lock | gzip -9 | base64 -w0 > "$RUNNER_TEMP/lock.b64"
-          split -b 3800 -d -a 2 "$RUNNER_TEMP/lock.b64" "$RUNNER_TEMP/lock"
-          n=$(ls "$RUNNER_TEMP"/lock[0-9]* | wc -l)
-          echo "::notice title=lockcount::$n"
-          i=0
-          for f in "$RUNNER_TEMP"/lock[0-9]*; do
-            if [ $i -lt 9 ]; then echo "::notice title=lock$i::$(cat "$f")"; fi
-            i=$((i+1))
-          done
-
       - name: Format check
         # Shows what the formatter would change, not only which files.
         run: dart format . && git diff --exit-code -- '*.dart'
@@ -76,36 +64,6 @@ jobs:
 
       - name: Test
         run: flutter test
-
-      - name: TEMP failure details
-        if: failure()
-        run: |
-          {
-            echo "== format"; git diff -- '*.dart'
-            echo "== analyze"; flutter analyze 2>&1 || true
-            echo "== test"
-            flutter test --reporter expanded 2>&1 \
-              | grep -v -E '^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?: ' \
-              | grep -v -E '^(package:(flutter|flutter_test|test_api|stack_trace|matcher|fake_async)/|dart:|===== asynchronous gap)' || true
-          } > "$RUNNER_TEMP/details.txt" 2>&1
-          gzip -9 -c "$RUNNER_TEMP/details.txt" | base64 -w0 > "$RUNNER_TEMP/details.b64"
-          split -b 3800 -d -a 2 "$RUNNER_TEMP/details.b64" "$RUNNER_TEMP/dbg"
-          n=$(ls "$RUNNER_TEMP"/dbg[0-9]* | wc -l)
-          echo "::notice title=dbgcount::$n"
-          i=0
-          for f in "$RUNNER_TEMP"/dbg[0-9]*; do
-            if [ $i -lt 9 ]; then echo "::notice title=dbg$i::$(cat "$f")"; fi
-            i=$((i+1))
-          done
-
-      - name: TEMP failure details 2
-        if: failure()
-        run: |
-          i=0
-          for f in "$RUNNER_TEMP"/dbg[0-9]*; do
-            if [ $i -ge 9 ] && [ $i -lt 19 ]; then echo "::notice title=dbg$i::$(cat "$f")"; fi
-            i=$((i+1))
-          done
 
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
