@@ -53,10 +53,7 @@ void main() {
         name: 'Sumi',
         createdAt: DateTime(2026, 1, 1, 18),
       );
-      expect(personLabels([second, first]), {
-        'b': 'Sumi (1)',
-        'a': 'Sumi (2)',
-      });
+      expect(personLabels([second, first]), {'b': 'Sumi (1)', 'a': 'Sumi (2)'});
     });
 
     test('a taken name is found, but not the person being edited', () {
@@ -180,12 +177,7 @@ void main() {
   });
 }
 
-void _expectAmount(
-  WidgetTester tester,
-  String id,
-  String text,
-  Color color,
-) {
+void _expectAmount(WidgetTester tester, String id, String text, Color color) {
   final amount = tester.widget<Text>(
     find.byKey(ValueKey('person-history-amount-$id')),
   );

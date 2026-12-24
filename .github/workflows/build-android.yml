@@ -47,72 +47,15 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      # Temporary (review batch 3): format changes come back as a gzipped,
-      # base64 patch in numbered parts, and analyze and test output as
-      # notices, since annotations are the only output readable without
-      # signing in. The last step fails the job if any of them failed.
-      - name: Format patch (temporary)
-        shell: bash
-        run: |
-          dart format . > /dev/null
-          if ! git diff --quiet -- '*.dart'; then
-            touch ../failed-format
-            { git diff -- '*.dart' | gzip -9 | base64 -w0 | fold -w 3500; echo; } > ../format.b64
-            echo "::notice title=formatstat::$(git diff --stat -- '*.dart' | tr '\n' '|')"
-            total=$(wc -l < ../format.b64)
-            n=0
-            while read -r line; do
-              n=$((n+1)); [ $n -gt 10 ] && break
-              echo "::notice title=formatpatch $n of $total::$line"
-            done < ../format.b64
-          fi
+      - name: Format check
+        # Shows what the formatter would change, not only which files.
+        run: dart format . && git diff --exit-code -- '*.dart'
 
-      - name: Format patch, more parts (temporary)
-        shell: bash
-        run: |
-          [ -f ../format.b64 ] || exit 0
-          total=$(wc -l < ../format.b64)
-          n=0
-          while read -r line; do
-            n=$((n+1)); [ $n -le 10 ] && continue; [ $n -gt 20 ] && break
-            echo "::notice title=formatpatch $n of $total::$line"
-          done < ../format.b64
+      - name: Analyze
+        run: flutter analyze
 
-      - name: Analyze (temporary report)
-        shell: bash
-        run: |
-          report() {
-            grep -v -E ' available\)$|^Resolving dependencies|^Downloading packages|^Got dependencies|newer versions incompatible|flutter pub outdated|package:(flutter_test|test_api|stack_trace|fake_async|matcher)/|dart:async|asynchronous suspension|asynchronous gap' "$2" | tr -d '\r' | sed -e 's/%/%25/g' > "$1.short" || true
-            split -b 2500 "$1.short" "$1.part."
-            n=0
-            for part in "$1".part.*; do
-              n=$((n+1)); [ $n -gt 9 ] && break
-              body=$(awk '{printf "%s%%0A", $0}' "$part")
-              echo "::notice title=$1 $n::$body"
-            done
-          }
-          if ! flutter analyze > analyze.txt 2>&1; then report analyze analyze.txt; touch ../failed-analyze; fi
-
-      - name: Test (temporary report)
-        shell: bash
-        run: |
-          report() {
-            grep -v -E ' available\)$|^Resolving dependencies|^Downloading packages|^Got dependencies|newer versions incompatible|flutter pub outdated|package:(flutter_test|test_api|stack_trace|fake_async|matcher)/|dart:async|asynchronous suspension|asynchronous gap' "$2" | tr -d '\r' | sed -e 's/%/%25/g' > "$1.short" || true
-            split -b 2500 "$1.short" "$1.part."
-            n=0
-            for part in "$1".part.*; do
-              n=$((n+1)); [ $n -gt 9 ] && break
-              body=$(awk '{printf "%s%%0A", $0}' "$part")
-              echo "::notice title=$1 $n::$body"
-            done
-          }
-          if ! timeout 900 flutter test --reporter failures-only > test.txt 2>&1; then report test test.txt; touch ../failed-test; fi
-          tail -n 2 test.txt
-
-      - name: Result (temporary)
-        shell: bash
-        run: |
-          ls ../failed-* 2>/dev/null && exit 1 || exit 0
+      - name: Test
+        run: flutter test
 
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds

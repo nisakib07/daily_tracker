@@ -451,7 +451,8 @@ Set<String> _knownExpenseCategories(List<TransactionRecord> transactions) {
   return {
     ...defaultExpenseCategories,
     for (final transaction in transactions)
-      if (transaction.countsAsExpense) _normalizedCategory(transaction.category),
+      if (transaction.countsAsExpense)
+        _normalizedCategory(transaction.category),
   };
 }
 

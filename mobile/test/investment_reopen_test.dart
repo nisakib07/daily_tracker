@@ -15,10 +15,10 @@ const _sizes = [Size(320, 568), Size(1440, 900)];
 void main() {
   group('update_investment in the data', () {
     test('the payload lists only what changes', () {
-      expect(
-        investmentUpdatePayload(investmentId: 'gold', status: 'active'),
-        {'investment_id': 'gold', 'status': 'active'},
-      );
+      expect(investmentUpdatePayload(investmentId: 'gold', status: 'active'), {
+        'investment_id': 'gold',
+        'status': 'active',
+      });
       expect(
         investmentUpdatePayload(
           investmentId: 'gold',
@@ -172,9 +172,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a closed investment can be reopened ($label)', (
-      tester,
-    ) async {
+    testWidgets('a closed investment can be reopened ($label)', (tester) async {
       final source = _Recorder(_snapshot());
       await _pumpDashboard(tester, size, source);
       await _openTab(tester, 'dashboard-tab-investments');

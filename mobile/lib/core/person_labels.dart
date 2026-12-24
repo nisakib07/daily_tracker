@@ -52,11 +52,7 @@ String personLabel(Iterable<Person> people, Person person) =>
 
 /// Whether someone other than [exceptId] is already called [name], ignoring
 /// case and spaces around it.
-bool personNameTaken(
-  Iterable<Person> people,
-  String name, {
-  String? exceptId,
-}) {
+bool personNameTaken(Iterable<Person> people, String name, {String? exceptId}) {
   final key = _nameKey(name);
   if (key.isEmpty) return false;
   return people.any(
