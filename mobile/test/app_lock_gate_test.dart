@@ -363,11 +363,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await _pumpApp(
-        tester,
-        signedIn: true,
-        unsynced: (pending: 3, failed: 1),
-      );
+      await _pumpApp(tester, signedIn: true, unsynced: (pending: 3, failed: 1));
       await tester.tap(find.text('Sign out instead'));
       await tester.pumpAndSettle();
 

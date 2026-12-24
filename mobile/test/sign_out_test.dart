@@ -83,9 +83,7 @@ void main() {
     await signOutAndClearPhone(signOut: () async {});
 
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('dmt_custom_expense_categories'), [
-      'Rickshaw',
-    ]);
+    expect(prefs.getStringList('dmt_custom_expense_categories'), ['Rickshaw']);
   });
 
   test('a failure while deleting never keeps anyone signed in', () async {

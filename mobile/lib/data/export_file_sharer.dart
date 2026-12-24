@@ -17,11 +17,11 @@ class ExportFileSharer {
     required Future<void> Function(String path, String mimeType, String subject)
     share,
     Future<Directory> Function()? temporaryDirectory,
-  }) : _share = share,
+  }) : _openShareSheet = share,
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
 
   final Future<void> Function(String path, String mimeType, String subject)
-  _share;
+  _openShareSheet;
   final Future<Directory> Function() _temporaryDirectory;
 
   /// The folder, inside the temporary directory, exports are written to.
@@ -48,7 +48,7 @@ class ExportFileSharer {
     final path = '${folder.path}/${file.name}';
     try {
       await File(path).writeAsBytes(file.bytes, flush: true);
-      await _share(path, file.mimeType, subject);
+      await _openShareSheet(path, file.mimeType, subject);
     } finally {
       // By now Android has copied it into share_plus's folder, and the iOS
       // share sheet has finished with it.

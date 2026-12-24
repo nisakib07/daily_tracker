@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_logger.dart';
@@ -59,6 +61,8 @@ Future<void> signOutAndClearPhone({
   } catch (error, stackTrace) {
     AppLogger.error('Could not delete preferences', error, stackTrace);
   }
-  await ExportFileSharer.removeLeftovers();
+  // Files in the temporary folder: deleted alongside, without holding up
+  // the sign-out (and again at the next launch if this doesn't finish).
+  unawaited(ExportFileSharer.removeLeftovers());
   await (signOut ?? Supabase.instance.client.auth.signOut)();
 }

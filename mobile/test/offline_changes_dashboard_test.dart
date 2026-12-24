@@ -11,6 +11,7 @@ import 'package:money_master/data/secure_cache_store.dart';
 import 'package:money_master/features/dashboard/dashboard_screen.dart';
 import 'package:money_master/models/money_models.dart';
 import 'package:money_master/shared/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -88,6 +89,8 @@ void main() {
   testWidgets('signing out with unsynced changes asks first, then deletes '
       "this phone's copy", (tester) async {
     _useTallView(tester);
+    // Signing out also forgets the synced copy of categories.
+    SharedPreferences.setMockInitialValues({});
     final remote = _FakeRemote(_snapshot());
     final store = MemoryDashboardCacheStore();
     final cache = CachedMoneyDataSource(
@@ -154,6 +157,7 @@ void main() {
     tester,
   ) async {
     _useTallView(tester);
+    SharedPreferences.setMockInitialValues({});
     final cache = CachedMoneyDataSource(
       _FakeRemote(_snapshot()),
       cacheKey: 'user-1',
