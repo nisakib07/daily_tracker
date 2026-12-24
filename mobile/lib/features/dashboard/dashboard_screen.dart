@@ -9,12 +9,15 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/date_times.dart';
 import '../../core/formatters.dart';
 import '../../core/mimi_time.dart';
+import '../../core/person_labels.dart';
 import '../../data/app_update_checker.dart';
+import '../../data/budget_status.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/category_store.dart';
 import '../../data/money_repository.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
+import '../../shared/theme/transaction_colors.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
@@ -111,11 +114,12 @@ class _DashboardScreenState extends State<DashboardScreen>
     _pinnedMonth = _isSameMonth(first, _now()) ? null : first;
   }
 
-  /// Moves the Activity month, and the Monthly snapshot and Budget with it.
+  /// Moves the Activity month only. The Monthly snapshot and Budget keep
+  /// their own month: browsing old Activity used to move them silently, so
+  /// the dashboard showed last month's totals without saying so.
   void _selectActivityMonth(DateTime month) {
     final first = _monthOnly(month);
     _pinnedActivityMonth = _isSameMonth(first, _now()) ? null : first;
-    _selectMonth(first);
   }
 
   void _changeMonth(int months) {
@@ -271,6 +275,9 @@ class _DashboardScreenState extends State<DashboardScreen>
       // A day picked on the dashboard (null while it follows today, so a
       // new entry keeps the current time).
       initialDate: _pinnedDay,
+      // To warn when an expense takes its category over budget.
+      budgets: snapshot.budgets,
+      transactions: snapshot.transactions,
     );
 
     if (!mounted || saved != true) return;
@@ -355,20 +362,35 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  /// Everyone in the ledger, for forms that point out a name that's taken.
+  Future<List<Person>> _knownPeople() async {
+    try {
+      return (await _snapshotFuture).people;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> _showPersonSheet() async {
+    final people = await _knownPeople();
+    if (!mounted) return;
     final saved = await showPersonEntrySheet(
       context,
       dataSource: widget.dataSource,
+      people: people,
     );
     if (!mounted || saved != true) return;
     _refreshAfterMutation('Person added');
   }
 
   Future<void> _showPersonEditSheet(Person person) async {
+    final people = await _knownPeople();
+    if (!mounted) return;
     final saved = await showPersonEditSheet(
       context: context,
       person: person,
       dataSource: widget.dataSource,
+      people: people,
     );
     if (!mounted || saved != true) return;
     _refreshAfterMutation('Person updated');
@@ -484,12 +506,94 @@ class _DashboardScreenState extends State<DashboardScreen>
       month: _selectedMonth,
       categories: budgetRows.map((row) => row.category).toList(),
       existingBudgets: existingBudgets,
+      previousMonthBudgets: budgetsForMonth(
+        snapshot.budgets,
+        _previousMonth(_selectedMonth),
+      ),
       transactions: snapshot.transactions,
       dataSource: widget.dataSource,
     );
 
     if (!mounted || saved != true) return;
     _refreshAfterMutation('Budgets updated');
+  }
+
+  /// Gives the month on the Budget tab the budgets of the month before, in
+  /// one tap. Offered only while the month has none of its own, so nothing
+  /// is overwritten.
+  Future<void> _copyLastMonthBudgets(DashboardSnapshot snapshot) async {
+    final month = _selectedMonth;
+    final previous = budgetsForMonth(snapshot.budgets, _previousMonth(month));
+    if (previous.isEmpty ||
+        budgetsForMonth(snapshot.budgets, month).isNotEmpty) {
+      return;
+    }
+
+    setState(() => _isMutating = true);
+    try {
+      await _dataSource.saveBudgetChanges(month: month, changes: previous);
+      if (!mounted) return;
+      final count = previous.length;
+      _refreshAfterMutation(
+        'Copied $count budget${count == 1 ? '' : 's'} from '
+        '${formatMonth(_previousMonth(month))}',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack('Could not copy the budgets. Please try again.');
+    } finally {
+      if (mounted) setState(() => _isMutating = false);
+    }
+  }
+
+  Future<void> _showInvestmentEditSheet(Investment investment) async {
+    final saved = await showInvestmentEditSheet(
+      context: context,
+      investment: investment,
+      dataSource: widget.dataSource,
+    );
+
+    if (!mounted || saved != true) return;
+    _refreshAfterMutation('Investment updated');
+  }
+
+  /// Reopens a closed investment, or closes an active one (asking first,
+  /// since its profit or loss then counts as final).
+  Future<void> _setInvestmentStatus(
+    Investment investment, {
+    required bool active,
+  }) async {
+    final name = investment.name;
+    if (!active) {
+      final confirmed = await showAppConfirmation(
+        context: context,
+        title: 'Close $name?',
+        message:
+            'Its profit or loss becomes final and it moves to your closed '
+            'investments. No money moves. You can reopen it later from its '
+            'menu.',
+        confirmLabel: 'Close investment',
+        icon: Icons.lock_outline,
+      );
+      if (!mounted || !confirmed) return;
+    }
+
+    setState(() => _isMutating = true);
+    try {
+      await _dataSource.updateInvestment(
+        investmentId: investment.id,
+        status: active ? 'active' : 'closed',
+      );
+      if (!mounted) return;
+      _refreshAfterMutation(active ? '$name reopened' : '$name closed');
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack(
+        'Could not ${active ? 'reopen' : 'close'} $name. Please try again.',
+      );
+    } finally {
+      if (mounted) setState(() => _isMutating = false);
+    }
   }
 
   Future<void> _showInvestmentSheet(DashboardSnapshot snapshot) async {
@@ -642,20 +746,55 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _deleteTransaction(TransactionRecord transaction) async {
-    final confirmed = await showAppDestructiveConfirmation(
-      context: context,
-      title: 'Delete Transaction?',
-      message:
-          'Remove this transaction? The affected account balance will update immediately.',
-      confirmLabel: 'Delete Transaction',
-    );
+    // Deleting the return that closed an investment undoes the closing too:
+    // it used to leave the investment closed with no way to reopen it.
+    Investment? closed;
+    try {
+      closed = (await _snapshotFuture).investmentClosedBy(transaction);
+    } catch (_) {
+      // No data on screen yet; delete as usual.
+    }
+    if (!mounted) return;
+    final reopen = closed;
+    final confirmed = reopen == null
+        ? await showAppDestructiveConfirmation(
+            context: context,
+            title: 'Delete Transaction?',
+            message:
+                'Remove this transaction? The affected account balance will update immediately.',
+            confirmLabel: 'Delete Transaction',
+          )
+        : await showAppDestructiveConfirmation(
+            context: context,
+            title: 'Delete Return?',
+            message:
+                'This ${formatMoney(transaction.amount)} return closed '
+                '${reopen.name}. Deleting it takes the money back out of its '
+                'account and reopens ${reopen.name}.',
+            confirmLabel: 'Delete and reopen',
+          );
 
     if (!mounted || !confirmed) return;
 
     setState(() => _isMutating = true);
     try {
       await _dataSource.deleteTransaction(transaction.id);
-      _refreshAfterMutation('Transaction deleted');
+      if (reopen == null) {
+        _refreshAfterMutation('Transaction deleted');
+        return;
+      }
+      try {
+        await _dataSource.updateInvestment(
+          investmentId: reopen.id,
+          status: 'active',
+        );
+        _refreshAfterMutation('Return deleted and ${reopen.name} reopened');
+      } catch (_) {
+        _refreshAfterMutation(
+          'Return deleted. Reopen ${reopen.name} from its menu on the '
+          'Investments tab',
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       _showSnack('Could not delete transaction. Refresh and try again.');
@@ -951,6 +1090,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             _changeMonth(1),
                                         onOpenBudget: () =>
                                             _showBudgetSheet(data),
+                                        onCopyLastMonthBudgets: () =>
+                                            _copyLastMonthBudgets(data),
                                         onNewInvestment: () =>
                                             _showInvestmentSheet(data),
                                         onAddInvestmentFunds: (investment) {
@@ -965,6 +1106,16 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             investment: investment,
                                           );
                                         },
+                                        onEditInvestment: (investment) {
+                                          _showInvestmentEditSheet(investment);
+                                        },
+                                        onSetInvestmentStatus:
+                                            (investment, active) {
+                                              _setInvestmentStatus(
+                                                investment,
+                                                active: active,
+                                              );
+                                            },
                                         onDeleteInvestment: (investment) {
                                           _deleteInvestment(investment, data);
                                         },
@@ -2452,9 +2603,12 @@ class _DashboardTabContent extends StatelessWidget {
     required this.onPreviousBudgetMonth,
     required this.onNextBudgetMonth,
     required this.onOpenBudget,
+    required this.onCopyLastMonthBudgets,
     required this.onNewInvestment,
     required this.onAddInvestmentFunds,
     required this.onRecordInvestmentReturn,
+    required this.onEditInvestment,
+    required this.onSetInvestmentStatus,
     required this.onDeleteInvestment,
   });
 
@@ -2492,9 +2646,12 @@ class _DashboardTabContent extends StatelessWidget {
   final VoidCallback onPreviousBudgetMonth;
   final VoidCallback onNextBudgetMonth;
   final VoidCallback onOpenBudget;
+  final VoidCallback onCopyLastMonthBudgets;
   final VoidCallback onNewInvestment;
   final ValueChanged<Investment> onAddInvestmentFunds;
   final ValueChanged<Investment> onRecordInvestmentReturn;
+  final ValueChanged<Investment> onEditInvestment;
+  final void Function(Investment investment, bool active) onSetInvestmentStatus;
   final ValueChanged<Investment> onDeleteInvestment;
 
   @override
@@ -2540,12 +2697,15 @@ class _DashboardTabContent extends StatelessWidget {
         onPreviousMonth: onPreviousBudgetMonth,
         onNextMonth: onNextBudgetMonth,
         onSetBudgets: onOpenBudget,
+        onCopyLastMonth: onCopyLastMonthBudgets,
       ),
       DashboardTab.investments => _InvestmentsTab(
         snapshot: snapshot,
         onNewInvestment: onNewInvestment,
         onAddFunds: onAddInvestmentFunds,
         onRecordReturn: onRecordInvestmentReturn,
+        onEdit: onEditInvestment,
+        onSetStatus: onSetInvestmentStatus,
         onDelete: onDeleteInvestment,
       ),
     };
@@ -2995,10 +3155,8 @@ class _ActivityTab extends StatelessWidget {
   }
 
   String _personName(String personId) {
-    for (final person in snapshot.people) {
-      if (person.id == personId) return person.name;
-    }
-    return '';
+    // With a label, two people with the same name don't look identical.
+    return personLabels(snapshot.people)[personId] ?? '';
   }
 
   String _investmentName(String investmentId) {
@@ -3470,6 +3628,7 @@ class _LedgerTab extends StatelessWidget {
     final openPersonIds = snapshot.ledgerEntries
         .map((entry) => entry.person.id)
         .toSet();
+    final labels = personLabels(snapshot.people);
     final settledPeople = snapshot.people.where((person) {
       return !openPersonIds.contains(person.id);
     }).toList();
@@ -3548,6 +3707,7 @@ class _LedgerTab extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: _LedgerTile(
                 entry: entry,
+                label: labels[entry.person.id] ?? entry.person.name,
                 onSettle: (action) => onLoanAction(action, entry.person.id),
                 onView: () => onViewPerson(entry.person),
                 onEdit: () => onEditPerson(entry.person),
@@ -3570,6 +3730,7 @@ class _LedgerTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _PersonDirectoryTile(
                   person: person,
+                  label: labels[person.id] ?? person.name,
                   onView: () => onViewPerson(person),
                   onEdit: () => onEditPerson(person),
                   onDelete: () => onDeletePerson(person),
@@ -3742,6 +3903,7 @@ class _LedgerNetCard extends StatelessWidget {
 class _LedgerTile extends StatelessWidget {
   const _LedgerTile({
     required this.entry,
+    required this.label,
     required this.onSettle,
     required this.onView,
     required this.onEdit,
@@ -3749,6 +3911,9 @@ class _LedgerTile extends StatelessWidget {
   });
 
   final LedgerEntry entry;
+
+  /// The person's name, with a detail when someone else shares it.
+  final String label;
   final ValueChanged<LoanAction> onSettle;
   final VoidCallback onView;
   final VoidCallback onEdit;
@@ -3812,7 +3977,7 @@ class _LedgerTile extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: Text(
-                                  entry.person.name,
+                                  label,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.titleSmall
                                       ?.copyWith(fontWeight: FontWeight.w900),
@@ -3906,12 +4071,16 @@ class _LedgerTile extends StatelessWidget {
 class _PersonDirectoryTile extends StatelessWidget {
   const _PersonDirectoryTile({
     required this.person,
+    required this.label,
     required this.onView,
     required this.onEdit,
     required this.onDelete,
   });
 
   final Person person;
+
+  /// The person's name, with a detail when someone else shares it.
+  final String label;
   final VoidCallback onView;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -3953,7 +4122,7 @@ class _PersonDirectoryTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        person.name,
+                        label,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w900,
@@ -4129,6 +4298,7 @@ class _BudgetTab extends StatelessWidget {
     required this.onPreviousMonth,
     required this.onNextMonth,
     required this.onSetBudgets,
+    required this.onCopyLastMonth,
   });
 
   final DashboardSnapshot snapshot;
@@ -4136,11 +4306,21 @@ class _BudgetTab extends StatelessWidget {
   final VoidCallback onPreviousMonth;
   final VoidCallback onNextMonth;
   final VoidCallback onSetBudgets;
+  final VoidCallback onCopyLastMonth;
 
   @override
   Widget build(BuildContext context) {
     final rows = _budgetRowsForMonth(snapshot, selectedMonth);
     final totals = _BudgetTotals.fromRows(rows);
+    final overBudget = [
+      for (final row in rows)
+        if (row.budget > 0 && row.remaining < -0.005) row,
+    ];
+    // One tap to start a month with last month's budgets, while it has none.
+    final lastMonth = _previousMonth(selectedMonth);
+    final lastMonthBudgets = budgetsForMonth(snapshot.budgets, lastMonth);
+    final canCopyLastMonth =
+        lastMonthBudgets.isNotEmpty && totals.totalBudget <= 0;
     final atCurrentMonth = _isSameMonth(selectedMonth, DateTime.now());
     final totalColor = totals.totalBudget <= 0
         ? AppTheme.neonCyan
@@ -4220,10 +4400,42 @@ class _BudgetTab extends StatelessWidget {
                     label: const Text('Set Budgets'),
                   ),
                 ),
+                if (canCopyLastMonth) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('budget-copy-last-month'),
+                      onPressed: onCopyLastMonth,
+                      icon: const Icon(Icons.content_copy_outlined, size: 18),
+                      label: Text(
+                        'Copy ${formatMonth(lastMonth)} '
+                        '(${formatMoney(lastMonthBudgets.values.fold(0.0, (a, b) => a + b))})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ),
+        if (overBudget.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          AppInlineNotice(
+            key: const ValueKey('budget-over-warning'),
+            icon: Icons.warning_amber_rounded,
+            color: AppTheme.neonRose,
+            message: overBudget.length == 1
+                ? '${overBudget.single.category} is '
+                      '${formatMoney(-overBudget.single.remaining)} over budget '
+                      'for ${formatMonth(selectedMonth)}.'
+                : '${overBudget.length} categories are over budget for '
+                      '${formatMonth(selectedMonth)}: '
+                      '${overBudget.map((row) => row.category).join(', ')}.',
+          ),
+        ],
         const SizedBox(height: 12),
         Row(
           children: [
@@ -4645,6 +4857,8 @@ class _InvestmentsTab extends StatelessWidget {
     required this.onNewInvestment,
     required this.onAddFunds,
     required this.onRecordReturn,
+    required this.onEdit,
+    required this.onSetStatus,
     required this.onDelete,
   });
 
@@ -4652,6 +4866,8 @@ class _InvestmentsTab extends StatelessWidget {
   final VoidCallback onNewInvestment;
   final ValueChanged<Investment> onAddFunds;
   final ValueChanged<Investment> onRecordReturn;
+  final ValueChanged<Investment> onEdit;
+  final void Function(Investment investment, bool active) onSetStatus;
   final ValueChanged<Investment> onDelete;
 
   @override
@@ -4696,6 +4912,9 @@ class _InvestmentsTab extends StatelessWidget {
               card: card,
               onAddFunds: () => onAddFunds(card.investment),
               onRecordReturn: () => onRecordReturn(card.investment),
+              onEdit: () => onEdit(card.investment),
+              onReopen: () => onSetStatus(card.investment, true),
+              onClose: () => onSetStatus(card.investment, false),
               onDelete: () => onDelete(card.investment),
             ),
           ),
@@ -4909,12 +5128,18 @@ class _InvestmentTile extends StatelessWidget {
     required this.card,
     required this.onAddFunds,
     required this.onRecordReturn,
+    required this.onEdit,
+    required this.onReopen,
+    required this.onClose,
     required this.onDelete,
   });
 
   final _InvestmentCardData card;
   final VoidCallback onAddFunds;
   final VoidCallback onRecordReturn;
+  final VoidCallback onEdit;
+  final VoidCallback onReopen;
+  final VoidCallback onClose;
   final VoidCallback onDelete;
 
   @override
@@ -5015,9 +5240,41 @@ class _InvestmentTile extends StatelessWidget {
                   tooltip: 'Investment actions',
                   icon: const Icon(Icons.more_vert),
                   onSelected: (value) {
-                    if (value == 'delete') onDelete();
+                    switch (value) {
+                      case 'edit':
+                        onEdit();
+                      case 'reopen':
+                        onReopen();
+                      case 'close':
+                        onClose();
+                      case 'delete':
+                        onDelete();
+                    }
                   },
                   itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('Edit details'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: active ? 'close' : 'reopen',
+                      child: Row(
+                        children: [
+                          Icon(
+                            active ? Icons.lock_outline : Icons.lock_open,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(active ? 'Close' : 'Reopen'),
+                        ],
+                      ),
+                    ),
                     PopupMenuItem(
                       value: 'delete',
                       child: Row(
@@ -5111,6 +5368,12 @@ class _InvestmentTile extends StatelessWidget {
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
+                  ),
+                  TextButton.icon(
+                    key: ValueKey('investment-reopen-${card.investment.id}'),
+                    onPressed: onReopen,
+                    icon: const Icon(Icons.lock_open, size: 16),
+                    label: const Text('Reopen'),
                   ),
                 ],
               ),
@@ -5329,14 +5592,8 @@ class _TransactionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isExpense = transaction.isExpenseLike;
-    final isIncome = transaction.isIncomeLike;
-    final color = isExpense
-        ? AppTheme.neonRose
-        : isIncome
-        ? AppTheme.neonEmerald
-        : AppTheme.neonCyan;
-    final signedAmount = isExpense ? -transaction.amount : transaction.amount;
+    final color = transactionColor(transaction);
+    final amountText = transactionAmountText(transaction);
 
     final leading = Container(
       width: 38,
@@ -5415,7 +5672,7 @@ class _TransactionTile extends StatelessWidget {
       ],
     );
     final amount = Text(
-      formatMoney(signedAmount),
+      amountText,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.end,
@@ -5488,7 +5745,7 @@ class _TransactionTile extends StatelessWidget {
     final semanticContent = Semantics(
       button: onEdit != null,
       label:
-          '$title, ${subtitleLabels.map((label) => '$label, ').join()}${formatMoney(signedAmount)}, ${formatShortDate(transaction.displayDate)}${transaction.pending ? ', waiting to sync' : ''}',
+          '$title, ${subtitleLabels.map((label) => '$label, ').join()}$amountText, ${formatShortDate(transaction.displayDate)}${transaction.pending ? ', waiting to sync' : ''}',
       hint: onEdit != null
           ? 'Open to edit. More transaction actions are available.'
           : null,
@@ -5688,6 +5945,10 @@ DateTime _dateOnly(DateTime value) {
 DateTime _monthOnly(DateTime value) {
   final local = _localDate(value);
   return DateTime(local.year, local.month);
+}
+
+DateTime _previousMonth(DateTime month) {
+  return DateTime(month.year, month.month - 1);
 }
 
 bool _isSameDay(DateTime a, DateTime b) {

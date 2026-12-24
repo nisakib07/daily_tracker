@@ -56,6 +56,7 @@ class AppFormPage extends StatelessWidget {
     this.actions,
     this.isSaving = false,
     this.hasUnsavedChanges,
+    this.closeResult = false,
   });
 
   final String title;
@@ -74,11 +75,16 @@ class AppFormPage extends StatelessWidget {
   /// asked first if it returns true.
   final bool Function()? hasUnsavedChanges;
 
+  /// What closing the page returns. True once something was saved from
+  /// it, as with "Save and add another", so the screen that opened it
+  /// still refreshes when the user then closes it.
+  final bool closeResult;
+
   Future<void> _close(BuildContext context) async {
     if (isSaving) return;
     final dirty = hasUnsavedChanges?.call() ?? false;
     if (dirty && !await confirmDiscardChanges(context)) return;
-    if (context.mounted) Navigator.of(context).pop(false);
+    if (context.mounted) Navigator.of(context).pop(closeResult);
   }
 
   @override
@@ -222,6 +228,7 @@ class AppFormActionBar extends StatelessWidget {
     required this.onCancel,
     required this.onSave,
     this.canSave = true,
+    this.onSaveAndAddAnother,
   });
 
   final Color accent;
@@ -230,6 +237,10 @@ class AppFormActionBar extends StatelessWidget {
   final bool canSave;
   final VoidCallback onCancel;
   final VoidCallback onSave;
+
+  /// When given, a "Save and add another" button saves and keeps the form
+  /// open for the next entry.
+  final VoidCallback? onSaveAndAddAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -251,42 +262,64 @@ class AppFormActionBar extends StatelessWidget {
               ),
             ),
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: isSaving ? null : onCancel,
-                  child: const Text(
-                    'Cancel',
+              if (onSaveAndAddAnother case final saveAndAddAnother?) ...[
+                TextButton.icon(
+                  key: const ValueKey('form-save-and-add-another'),
+                  onPressed: isSaving || !canSave ? null : saveAndAddAnother,
+                  style: TextButton.styleFrom(foregroundColor: accent),
+                  icon: const Icon(Icons.playlist_add),
+                  label: const Text(
+                    'Save and add another',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ),
-              SizedBox(width: compact ? 8 : 10),
-              Expanded(
-                flex: 2,
-                child: FilledButton.icon(
-                  onPressed: isSaving || !canSave ? null : onSave,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: accent,
-                    foregroundColor: appFormLabelColor(accent),
+                const SizedBox(height: 6),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: isSaving ? null : onCancel,
+                      child: const Text(
+                        'Cancel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                  icon: isSaving
-                      ? Semantics(
-                          label: 'Saving',
-                          child: const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : const Icon(Icons.check),
-                  label: Text(
-                    isSaving ? 'Saving...' : saveLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  SizedBox(width: compact ? 8 : 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: isSaving || !canSave ? null : onSave,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        foregroundColor: appFormLabelColor(accent),
+                      ),
+                      icon: isSaving
+                          ? Semantics(
+                              label: 'Saving',
+                              child: const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                          : const Icon(Icons.check),
+                      label: Text(
+                        isSaving ? 'Saving...' : saveLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),

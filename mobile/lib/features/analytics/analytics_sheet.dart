@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart';
 import '../../data/budget_advisor.dart';
+import '../../data/financial_health.dart';
 import '../../data/money_repository.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
@@ -233,7 +234,7 @@ class _AnalyticsHeader extends StatelessWidget {
 class _HealthScoreCard extends StatelessWidget {
   const _HealthScoreCard({required this.health});
 
-  final _HealthScore health;
+  final FinancialHealth health;
 
   @override
   Widget build(BuildContext context) {
@@ -294,6 +295,14 @@ class _HealthScoreCard extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w900),
                       ),
+                      Text(
+                        'For ${formatMonth(health.month)}',
+                        key: const ValueKey('analytics-health-month'),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: AppTheme.neonCyan,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         health.message,
@@ -307,15 +316,40 @@ class _HealthScoreCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            _ScoreBar(metric: health.savingsRate),
+            _ScoreBar(
+              label: 'Savings Rate',
+              icon: Icons.savings_outlined,
+              color: AppTheme.neonEmerald,
+              metric: health.savingsRate,
+            ),
             const SizedBox(height: 10),
-            _ScoreBar(metric: health.budgetAdherence),
+            _ScoreBar(
+              label: 'Budget Adherence',
+              icon: Icons.track_changes,
+              color: AppTheme.neonCyan,
+              metric: health.budgetAdherence,
+            ),
             const SizedBox(height: 10),
-            _ScoreBar(metric: health.spendingConsistency),
+            _ScoreBar(
+              label: 'Spending Consistency',
+              icon: Icons.timeline,
+              color: AppTheme.neonRose,
+              metric: health.spendingConsistency,
+            ),
             const SizedBox(height: 10),
-            _ScoreBar(metric: health.incomeStability),
+            _ScoreBar(
+              label: 'Income Stability',
+              icon: Icons.trending_up,
+              color: AppTheme.neonAmber,
+              metric: health.incomeStability,
+            ),
             const SizedBox(height: 10),
-            _ScoreBar(metric: health.financialCushion),
+            _ScoreBar(
+              label: 'Financial Cushion',
+              icon: Icons.shield_outlined,
+              color: AppTheme.neonCyan,
+              metric: health.financialCushion,
+            ),
           ],
         ),
       ),
@@ -324,29 +358,38 @@ class _HealthScoreCard extends StatelessWidget {
 }
 
 class _ScoreBar extends StatelessWidget {
-  const _ScoreBar({required this.metric});
+  const _ScoreBar({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.metric,
+  });
 
-  final _HealthMetric metric;
+  final String label;
+  final IconData icon;
+  final Color color;
+  final HealthMetricScore metric;
 
   @override
   Widget build(BuildContext context) {
-    final progress = metric.insufficientData || metric.maxScore == 0
+    final insufficient = !metric.measured;
+    final progress = insufficient || metric.maxScore == 0
         ? 0.0
         : metric.score / metric.maxScore;
-    final iconColor = metric.insufficientData
+    final iconColor = insufficient
         ? Theme.of(context).colorScheme.onSurfaceVariant
-        : metric.color;
+        : color;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(metric.icon, size: 15, color: iconColor),
+            Icon(icon, size: 15, color: iconColor),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                metric.label,
+                label,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(
                   context,
@@ -354,7 +397,7 @@ class _ScoreBar extends StatelessWidget {
               ),
             ),
             Text(
-              metric.insufficientData
+              insufficient
                   ? metric.status
                   : '${metric.status} ${metric.score}/${metric.maxScore}',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -364,7 +407,7 @@ class _ScoreBar extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        if (metric.insufficientData)
+        if (insufficient)
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: DottedProgressPlaceholder(color: iconColor),
@@ -375,8 +418,8 @@ class _ScoreBar extends StatelessWidget {
             child: LinearProgressIndicator(
               minHeight: 7,
               value: progress.clamp(0, 1).toDouble(),
-              backgroundColor: metric.color.withValues(alpha: 0.12),
-              valueColor: AlwaysStoppedAnimation(metric.color),
+              backgroundColor: color.withValues(alpha: 0.12),
+              valueColor: AlwaysStoppedAnimation(color),
             ),
           ),
       ],
@@ -1359,7 +1402,7 @@ class _AnalyticsData {
 
   /// The moment the report was worked out for; "this month" is its month.
   final DateTime now;
-  final _HealthScore health;
+  final FinancialHealth health;
   final _CashFlowForecast cashFlowForecast;
   final List<SpendCutSuggestion> spendCutSuggestions;
   final List<_Insight> insights;
@@ -1401,16 +1444,11 @@ class _AnalyticsData {
     final dailyAverage = effectiveDays > 0
         ? thisMonthExpense / effectiveDays
         : 0.0;
-    final budgets = snapshot.budgets
-        .where((budget) => _isSameMonth(budget.month, thisMonth))
-        .toList();
-    final health = _calculateHealth(
+    final health = calculateFinancialHealth(
       transactions: snapshot.transactions,
-      thisMonthExpense: thisMonthExpense,
+      budgets: snapshot.budgets,
       currentBalance: snapshot.totalBalance,
       outstandingDebt: snapshot.totalToPay,
-      budgets: budgets,
-      categoryRows: categoryRows,
       now: now,
     );
     final insights = _generateInsights(
@@ -1450,50 +1488,6 @@ class _AnalyticsData {
   }
 }
 
-class _HealthScore {
-  const _HealthScore({
-    required this.overall,
-    required this.hasEnoughData,
-    required this.grade,
-    required this.message,
-    required this.savingsRate,
-    required this.budgetAdherence,
-    required this.spendingConsistency,
-    required this.incomeStability,
-    required this.financialCushion,
-  });
-
-  final int overall;
-  final bool hasEnoughData;
-  final String grade;
-  final String message;
-  final _HealthMetric savingsRate;
-  final _HealthMetric budgetAdherence;
-  final _HealthMetric spendingConsistency;
-  final _HealthMetric incomeStability;
-  final _HealthMetric financialCushion;
-}
-
-class _HealthMetric {
-  const _HealthMetric({
-    required this.label,
-    required this.score,
-    required this.maxScore,
-    required this.status,
-    required this.icon,
-    required this.color,
-    this.insufficientData = false,
-  });
-
-  final String label;
-  final int score;
-  final int maxScore;
-  final String status;
-  final IconData icon;
-  final Color color;
-  final bool insufficientData;
-}
-
 class _Insight {
   const _Insight({
     required this.title,
@@ -1515,292 +1509,6 @@ class _CategorySpend {
 
   final String category;
   final double amount;
-}
-
-/// Outstanding money you owe other people (borrow/repay), netted per person
-/// so an overpayment to one person can't offset debt owed to a different
-/// one. Already computed correctly by [DashboardSnapshot.totalToPay].
-///
-/// Mirrors calculateFinancialHealth in the web app's lib/smart-insights.ts.
-/// Savings rate, spending consistency, and income stability compare a
-/// trailing 30-day window against the 30 days before it rather than the
-/// current calendar month against last calendar month, since a strict
-/// calendar comparison badly distorts the score early in the month (e.g.
-/// rent paid on day 1 before salary lands looks like a spending crisis).
-/// Budget adherence stays calendar-month based since budgets are inherently
-/// monthly. Any metric that can't be measured yet is excluded from the
-/// overall score rather than silently defaulting to a mid-range value.
-_HealthScore _calculateHealth({
-  required List<TransactionRecord> transactions,
-  required double thisMonthExpense,
-  required double currentBalance,
-  required double outstandingDebt,
-  required List<Budget> budgets,
-  required List<_CategorySpend> categoryRows,
-  required DateTime now,
-}) {
-  final periodStart = now.subtract(const Duration(days: 30));
-  final priorPeriodStart = now.subtract(const Duration(days: 60));
-
-  final periodTx = transactions.where((transaction) {
-    final date = transaction.displayDate;
-    return !date.isBefore(periodStart) && !date.isAfter(now);
-  });
-  final priorPeriodTx = transactions.where((transaction) {
-    final date = transaction.displayDate;
-    return !date.isBefore(priorPeriodStart) && date.isBefore(periodStart);
-  });
-
-  final periodIncome = _sumIncome(periodTx);
-  final periodExpense = _sumExpense(periodTx);
-  final priorPeriodIncome = _sumIncome(priorPeriodTx);
-  final priorPeriodExpense = _sumExpense(priorPeriodTx);
-
-  // 1. Savings Rate (0-25)
-  final hasFlowData = periodIncome > 0 || periodExpense > 0;
-  final savingsRate = periodIncome > 0
-      ? ((periodIncome - periodExpense) / periodIncome) * 100
-      : 0.0;
-  final savingsScore = !hasFlowData
-      ? 0
-      : savingsRate >= 30
-      ? 25
-      : savingsRate >= 20
-      ? 21
-      : savingsRate >= 10
-      ? 17
-      : savingsRate >= 0
-      ? 12
-      : 4;
-  final savingsLabel = !hasFlowData
-      ? 'Not enough data'
-      : savingsRate >= 30
-      ? 'Excellent'
-      : savingsRate >= 20
-      ? 'Great'
-      : savingsRate >= 10
-      ? 'Good'
-      : savingsRate >= 0
-      ? 'Fair'
-      : 'Needs attention';
-
-  // 2. Budget Adherence (0-20), calendar-month based since budgets are monthly.
-  var budgetScore = 12; // Default if no budgets (60% of max, same as before)
-  var budgetLabel = 'No budgets';
-  if (budgets.isNotEmpty) {
-    final spending = {for (final row in categoryRows) row.category: row.amount};
-    var adherenceTotal = 0.0;
-    for (final budget in budgets) {
-      final spent = spending[budget.category] ?? 0;
-      final adherence = budget.amount > 0
-          ? (1 - ((spent - budget.amount) / budget.amount)) * 100
-          : 100.0;
-      adherenceTotal += adherence.clamp(0, 100).toDouble();
-    }
-    final budgetValue = adherenceTotal / budgets.length;
-    budgetScore = ((budgetValue / 100) * 20).round();
-    budgetLabel = budgetValue >= 90
-        ? 'Excellent'
-        : budgetValue >= 70
-        ? 'Good'
-        : budgetValue >= 50
-        ? 'Fair'
-        : 'Over budget';
-
-    // Per-category adherence can look "Excellent" while overall spending
-    // still blows past the total budget through unbudgeted categories -
-    // dock points when that happens instead of missing it entirely.
-    final totalBudgetCap = budgets.fold(0.0, (sum, b) => sum + b.amount);
-    if (totalBudgetCap > 0 && thisMonthExpense > totalBudgetCap * 1.2) {
-      budgetScore = (budgetScore * 0.6).round();
-      budgetLabel = 'Overspending outside budgets';
-    }
-  }
-
-  // 3. Spending Consistency (0-20)
-  final hasConsistencyData = priorPeriodExpense > 0;
-  final expenseChange = hasConsistencyData
-      ? ((periodExpense - priorPeriodExpense).abs() / priorPeriodExpense) * 100
-      : 0.0;
-  final consistencyScore = !hasConsistencyData
-      ? 0
-      : expenseChange <= 10
-      ? 20
-      : expenseChange <= 20
-      ? 16
-      : expenseChange <= 30
-      ? 12
-      : expenseChange <= 50
-      ? 8
-      : 4;
-  final consistencyLabel = !hasConsistencyData
-      ? 'Not enough data'
-      : expenseChange <= 10
-      ? 'Very stable'
-      : expenseChange <= 20
-      ? 'Stable'
-      : expenseChange <= 30
-      ? 'Moderate'
-      : expenseChange <= 50
-      ? 'Variable'
-      : 'Volatile';
-
-  // 4. Income Stability (0-15)
-  final hasIncomeStabilityData = priorPeriodIncome > 0;
-  final incomeChange = hasIncomeStabilityData
-      ? ((periodIncome - priorPeriodIncome).abs() / priorPeriodIncome) * 100
-      : 0.0;
-  final incomeScore = !hasIncomeStabilityData
-      ? 0
-      : incomeChange <= 5
-      ? 15
-      : incomeChange <= 15
-      ? 11
-      : incomeChange <= 30
-      ? 7
-      : 4;
-  final incomeLabel = !hasIncomeStabilityData
-      ? 'Not enough data'
-      : incomeChange <= 5
-      ? 'Very stable'
-      : incomeChange <= 15
-      ? 'Stable'
-      : incomeChange <= 30
-      ? 'Moderate'
-      : 'Variable';
-
-  // 5. Financial Cushion (0-20) - months of expenses covered by current
-  // balance minus outstanding debt owed to other people.
-  final netLiquidPosition = currentBalance - outstandingDebt;
-  final avgDailyExpense = periodExpense / 30;
-
-  int cushionScore;
-  String cushionLabel;
-  double cushionDays;
-  if (avgDailyExpense <= 0) {
-    cushionDays = netLiquidPosition > 0 ? double.infinity : 0;
-    cushionScore = netLiquidPosition > 0 ? 20 : 4;
-    cushionLabel = netLiquidPosition > 0 ? 'Excellent' : 'Needs attention';
-  } else {
-    cushionDays = netLiquidPosition / avgDailyExpense;
-    if (netLiquidPosition <= 0) {
-      cushionScore = 0;
-      cushionLabel = 'In the red';
-    } else if (cushionDays >= 90) {
-      cushionScore = 20;
-      cushionLabel = 'Excellent';
-    } else if (cushionDays >= 60) {
-      cushionScore = 16;
-      cushionLabel = 'Great';
-    } else if (cushionDays >= 30) {
-      cushionScore = 12;
-      cushionLabel = 'Good';
-    } else if (cushionDays >= 14) {
-      cushionScore = 8;
-      cushionLabel = 'Fair';
-    } else {
-      cushionScore = 4;
-      cushionLabel = 'Needs attention';
-    }
-  }
-
-  // Normalize across only the metrics that had enough data to measure, so
-  // a new account isn't penalized (or flattered) by metrics that are
-  // really just "unknown".
-  final metrics = [
-    (score: savingsScore, max: 25, insufficient: !hasFlowData),
-    (score: budgetScore, max: 20, insufficient: false),
-    (score: consistencyScore, max: 20, insufficient: !hasConsistencyData),
-    (score: incomeScore, max: 15, insufficient: !hasIncomeStabilityData),
-    (score: cushionScore, max: 20, insufficient: false),
-  ];
-  final available = metrics.where((m) => !m.insufficient).toList();
-  final availableMax = available.fold(0, (sum, m) => sum + m.max);
-  final overall = availableMax > 0
-      ? ((available.fold(0, (sum, m) => sum + m.score) / availableMax) * 100)
-            .round()
-      : 0;
-  // Budget adherence (defaults when no budgets are set) and financial
-  // cushion (computable from balance alone, even at 0) can both look
-  // "available" without a single real transaction ever happening - require
-  // at least one metric actually derived from transaction history too, or
-  // a brand-new account gets a confident-looking grade from nothing.
-  final hasRealFlowData =
-      hasFlowData || hasConsistencyData || hasIncomeStabilityData;
-  final hasEnoughData = hasRealFlowData && available.length >= 2;
-
-  final grade = !hasEnoughData
-      ? 'F'
-      : overall >= 85
-      ? 'A'
-      : overall >= 70
-      ? 'B'
-      : overall >= 55
-      ? 'C'
-      : overall >= 40
-      ? 'D'
-      : 'F';
-  final message = !hasEnoughData
-      ? 'Add a few weeks of transactions to unlock a meaningful score.'
-      : overall >= 85
-      ? 'Outstanding. Your money habits look strong.'
-      : overall >= 70
-      ? 'Great job. Your finances are moving well.'
-      : overall >= 55
-      ? 'You are doing okay, with room to improve.'
-      : overall >= 40
-      ? 'Review your spending and budgets this month.'
-      : 'Time to tighten the basics and track closely.';
-
-  return _HealthScore(
-    overall: overall,
-    hasEnoughData: hasEnoughData,
-    grade: grade,
-    message: message,
-    savingsRate: _HealthMetric(
-      label: 'Savings Rate',
-      score: savingsScore,
-      maxScore: 25,
-      status: savingsLabel,
-      icon: Icons.savings_outlined,
-      color: AppTheme.neonEmerald,
-      insufficientData: !hasFlowData,
-    ),
-    budgetAdherence: _HealthMetric(
-      label: 'Budget Adherence',
-      score: budgetScore,
-      maxScore: 20,
-      status: budgetLabel,
-      icon: Icons.track_changes,
-      color: AppTheme.neonCyan,
-    ),
-    spendingConsistency: _HealthMetric(
-      label: 'Spending Consistency',
-      score: consistencyScore,
-      maxScore: 20,
-      status: consistencyLabel,
-      icon: Icons.timeline,
-      color: AppTheme.neonRose,
-      insufficientData: !hasConsistencyData,
-    ),
-    incomeStability: _HealthMetric(
-      label: 'Income Stability',
-      score: incomeScore,
-      maxScore: 15,
-      status: incomeLabel,
-      icon: Icons.trending_up,
-      color: AppTheme.neonAmber,
-      insufficientData: !hasIncomeStabilityData,
-    ),
-    financialCushion: _HealthMetric(
-      label: 'Financial Cushion',
-      score: cushionScore,
-      maxScore: 20,
-      status: cushionLabel,
-      icon: Icons.shield_outlined,
-      color: AppTheme.neonCyan,
-    ),
-  );
 }
 
 enum _ForecastStatus { insufficientData, growing, stable, declining, critical }

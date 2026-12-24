@@ -176,6 +176,11 @@ class TransactionRecord {
     return const {'expense', 'lend', 'repay', 'invest'}.contains(type);
   }
 
+  /// The amount as it moves your money: negative when it leaves you
+  /// (spending, lending, repaying, investing), positive otherwise. Activity
+  /// and a person's loan history both show this.
+  double get signedAmount => isExpenseLike ? -amount : amount;
+
   /// Category of the income/expense rows that correct an account's balance
   /// (the account form's adjustment, and how starting balances are
   /// entered).

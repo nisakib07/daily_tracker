@@ -17,6 +17,7 @@ Future<bool?> showBudgetEntrySheet({
   required DateTime month,
   required List<String> categories,
   required Map<String, double> existingBudgets,
+  Map<String, double> previousMonthBudgets = const {},
   required List<TransactionRecord> transactions,
   MoneyDataSource? dataSource,
 }) {
@@ -27,6 +28,7 @@ Future<bool?> showBudgetEntrySheet({
         month: month,
         categories: categories,
         existingBudgets: existingBudgets,
+        previousMonthBudgets: previousMonthBudgets,
         transactions: transactions,
         dataSource: dataSource,
       ),
@@ -40,6 +42,7 @@ class BudgetEntrySheet extends StatefulWidget {
     required this.month,
     required this.categories,
     required this.existingBudgets,
+    this.previousMonthBudgets = const {},
     required this.transactions,
     this.dataSource,
   });
@@ -47,6 +50,9 @@ class BudgetEntrySheet extends StatefulWidget {
   final DateTime month;
   final List<String> categories;
   final Map<String, double> existingBudgets;
+
+  /// The budgets of the month before, offered by Copy last month.
+  final Map<String, double> previousMonthBudgets;
   final List<TransactionRecord> transactions;
   final MoneyDataSource? dataSource;
 
@@ -169,6 +175,35 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(summary)));
+  }
+
+  /// Fills every category with last month's budget (and empties the ones
+  /// last month didn't have), ready to adjust and save.
+  void _copyLastMonth() {
+    final previous = widget.previousMonthBudgets;
+    if (previous.isEmpty) return;
+    setState(() {
+      for (final entry in previous.entries) {
+        _controllers.putIfAbsent(entry.key, () {
+          _categories = [..._categories, entry.key]
+            ..sort((a, b) => a.compareTo(b));
+          return TextEditingController();
+        });
+      }
+      for (final entry in _controllers.entries) {
+        entry.value.text = _initialText(previous[entry.key]);
+      }
+      _error = null;
+    });
+    final count = previous.length;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Filled in $count budget${count == 1 ? '' : 's'} from last month. '
+          'Save to keep them.',
+        ),
+      ),
+    );
   }
 
   double get _plannedTotal {
@@ -307,6 +342,16 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
                 )
               : const Icon(Icons.lightbulb_outline, color: AppTheme.neonAmber),
         ),
+        if (widget.previousMonthBudgets.isNotEmpty)
+          IconButton(
+            key: const ValueKey('budget-copy-last-month'),
+            tooltip: 'Copy last month',
+            onPressed: (_isSaving || _isSuggesting) ? null : _copyLastMonth,
+            icon: const Icon(
+              Icons.content_copy_outlined,
+              color: AppTheme.neonCyan,
+            ),
+          ),
         if (widget.existingBudgets.isNotEmpty)
           IconButton(
             key: const ValueKey('budget-clear-month'),

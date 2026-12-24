@@ -681,6 +681,22 @@ class CachedMoneyDataSource
   );
 
   @override
+  Future<void> updateInvestment({
+    required String investmentId,
+    String? name,
+    String? description,
+    String? status,
+  }) => _mutate(
+    kind: 'update_investment',
+    payload: investmentUpdatePayload(
+      investmentId: investmentId,
+      name: name,
+      description: description,
+      status: status,
+    ),
+  );
+
+  @override
   Future<void> updateTransaction({
     required TransactionRecord transaction,
     required double amount,

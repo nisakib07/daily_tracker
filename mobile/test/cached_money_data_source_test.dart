@@ -658,6 +658,14 @@ class _FakeMoneyDataSource
   Future<void> deleteInvestment(String investmentId) => _unsupported();
 
   @override
+  Future<void> updateInvestment({
+    required String investmentId,
+    String? name,
+    String? description,
+    String? status,
+  }) => _unsupported();
+
+  @override
   Future<void> deleteTransaction(String transactionId) => _unsupported();
 
   Future<void> _unsupported() async {

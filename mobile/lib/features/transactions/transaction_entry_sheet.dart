@@ -9,12 +9,15 @@ import '../../core/date_times.dart';
 import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
 import '../../core/mimi_time.dart';
+import '../../core/person_labels.dart';
+import '../../data/budget_status.dart';
 import '../../data/money_repository.dart';
 import '../../data/quick_add_shortcut_store.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_form_page.dart';
 import '../../shared/widgets/app_state_widgets.dart';
+import '../../shared/widgets/overspend_notice.dart';
 
 enum TransactionEntryKind { income, expense, transfer }
 
@@ -33,6 +36,8 @@ Future<bool?> showTransactionEntrySheet({
   required List<AccountBalance> accounts,
   MoneyDataSource? dataSource,
   DateTime? initialDate,
+  List<Budget> budgets = const [],
+  List<TransactionRecord> transactions = const [],
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
@@ -43,6 +48,8 @@ Future<bool?> showTransactionEntrySheet({
           accounts: accounts,
           dataSource: dataSource,
           initialDate: initialDate,
+          budgets: budgets,
+          transactions: transactions,
         );
       },
     ),
@@ -52,6 +59,11 @@ Future<bool?> showTransactionEntrySheet({
 /// Where the account the last expense or income was saved to is kept, so
 /// the next one starts there. Kept on this phone only.
 const lastEntryAccountKey = 'dmt_last_entry_account_id';
+
+/// Where the category the last expense or income was saved under is kept,
+/// one key per kind, so the next entry starts there.
+const lastExpenseCategoryKey = 'dmt_last_expense_category';
+const lastIncomeCategoryKey = 'dmt_last_income_category';
 
 Future<bool?> showEditTransactionSheet({
   required BuildContext context,
@@ -82,11 +94,18 @@ class TransactionEntrySheet extends StatefulWidget {
     required this.accounts,
     this.dataSource,
     this.initialDate,
+    this.budgets = const [],
+    this.transactions = const [],
   });
 
   final TransactionEntryKind kind;
   final List<AccountBalance> accounts;
   final MoneyDataSource? dataSource;
+
+  /// Budgets and transactions so far, to warn when an expense takes its
+  /// category over budget.
+  final List<Budget> budgets;
+  final List<TransactionRecord> transactions;
 
   /// The day the entry starts on, such as the day being viewed on the
   /// dashboard. Today when not given or when it's a future day.
@@ -99,6 +118,7 @@ class TransactionEntrySheet extends StatefulWidget {
 class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   final _formKey = GlobalKey<FormState>();
   final _amountController = TextEditingController();
+  final _amountFocus = FocusNode();
   final _noteController = TextEditingController();
 
   String? _primaryAccountId;
@@ -109,6 +129,12 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   DateTime _selectedDate = DateTime.now();
   bool _isSaving = false;
   String? _error;
+
+  /// Entries saved with "Save and add another" while the form stayed open.
+  /// They aren't in [TransactionEntrySheet.accounts] or its transactions
+  /// yet, so balances and budget warnings add them in.
+  final List<TransactionRecord> _savedHere = [];
+  String? _savedMessage;
 
   // What the form started with, to tell whether leaving would lose
   // anything the user picked or typed.
@@ -184,6 +210,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   void dispose() {
     MimiTime.instance.enabled.removeListener(_onMimiTimeChanged);
     _amountController.dispose();
+    _amountFocus.dispose();
     _noteController.dispose();
     super.dispose();
   }
@@ -213,10 +240,16 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   Future<void> _loadCategories() async {
     final kind = _isIncome ? CategoryKind.income : CategoryKind.expense;
     final categories = await CategoryStore().loadMerged(kind);
+    final last = await _lastCategory();
     if (!mounted) return;
     setState(() {
       final untouched = _category == _initialCategory;
       _categories = categories;
+      // Start on the category the last entry used, if it's still listed
+      // and nothing (a shortcut, the user) picked one meanwhile.
+      if (untouched && last != null && categories.contains(last)) {
+        _category = last;
+      }
       // The built-in shown before the list loaded may have been removed or
       // renamed since. The dropdown's value has to be one of its items, and
       // saving under the old name would bring that name back.
@@ -225,6 +258,18 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
       }
       if (untouched) _initialCategory = _category;
     });
+  }
+
+  String get _lastCategoryKey =>
+      _isIncome ? lastIncomeCategoryKey : lastExpenseCategoryKey;
+
+  Future<String?> _lastCategory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_lastCategoryKey);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _loadQuickAddShortcuts() async {
@@ -254,16 +299,44 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     });
   }
 
-  Future<void> _rememberAccount(String accountId) async {
+  /// Remembers the account and category for the next entry.
+  Future<void> _rememberChoices({
+    required String accountId,
+    String? category,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(lastEntryAccountKey, accountId);
+      if (category != null) await prefs.setString(_lastCategoryKey, category);
     } catch (_) {
       // Only a convenience for next time: the entry itself was saved.
     }
   }
 
-  Future<void> _save() async {
+  /// The accounts with entries saved from this form so far counted in.
+  List<AccountBalance> get _accounts {
+    if (_savedHere.isEmpty) return widget.accounts;
+    return [
+      for (final item in widget.accounts)
+        AccountBalance(
+          account: item.account,
+          balance: _savedHere.fold(item.balance, (balance, saved) {
+            if (saved.toAccountId == item.account.id) balance += saved.amount;
+            if (saved.fromAccountId == item.account.id) balance -= saved.amount;
+            return balance;
+          }),
+        ),
+    ];
+  }
+
+  /// The category this expense is saved under: Mimi during Mimi time.
+  String? get _savedCategory {
+    final category = _category;
+    if (category == null || !_mimiTime) return category;
+    return MimiTime.apply(category: category, note: '').category;
+  }
+
+  Future<void> _save({bool addAnother = false}) async {
     if (!_formKey.currentState!.validate()) return;
 
     final amount = parseAmount(_amountController.text)!;
@@ -274,14 +347,17 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     setState(() {
       _isSaving = true;
       _error = null;
+      _savedMessage = null;
     });
 
     try {
+      String? savedCategory;
       if (_isIncome) {
+        savedCategory = _category!;
         await repository.createMoneyIn(
           amount: amount,
           accountId: _primaryAccountId!,
-          category: _category!,
+          category: savedCategory,
           occurredAt: occurredAt,
           note: _noteController.text,
         );
@@ -289,6 +365,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
         final saved = _mimiTime
             ? MimiTime.apply(category: _category!, note: _noteController.text)
             : (category: _category!, note: _noteController.text);
+        savedCategory = saved.category;
         await repository.createMoneyOut(
           amount: amount,
           accountId: _primaryAccountId!,
@@ -305,9 +382,38 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
           note: _noteController.text,
         );
       }
-      if (!_isTransfer) await _rememberAccount(_primaryAccountId!);
+      if (!_isTransfer) {
+        await _rememberChoices(
+          accountId: _primaryAccountId!,
+          category: _category,
+        );
+      }
 
-      if (mounted) Navigator.of(context).pop(true);
+      if (!mounted) return;
+      if (!addAnother) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+      _readyForNext(
+        TransactionRecord(
+          id: 'saved-here-${_savedHere.length}',
+          type: _isIncome
+              ? 'income'
+              : _isExpense
+              ? 'expense'
+              : 'transfer',
+          amount: amount,
+          fromAccountId: _isIncome ? null : _primaryAccountId,
+          toAccountId: _isIncome
+              ? _primaryAccountId
+              : _isTransfer
+              ? _toAccountId
+              : null,
+          category: savedCategory,
+          occurredAt: occurredAt,
+          createdAt: DateTime.now(),
+        ),
+      );
     } on AuthException catch (error) {
       if (!mounted) return;
       setState(() => _error = error.message);
@@ -317,6 +423,28 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  /// After "Save and add another": clears the amount and note for the next
+  /// entry, keeping the account, category and day, which are usually the
+  /// same for a run of receipts.
+  void _readyForNext(TransactionRecord saved) {
+    setState(() {
+      _savedHere.add(saved);
+      final count = _savedHere.length;
+      final category = saved.category;
+      _savedMessage =
+          'Saved ${formatMoney(saved.amount)}'
+          '${category == null ? '' : ' in $category'}. '
+          '${count == 1 ? 'Add the next one.' : '$count saved so far.'}';
+      _amountController.clear();
+      _noteController.clear();
+      _initialAccountId = _primaryAccountId;
+      _initialToAccountId = _toAccountId;
+      _initialCategory = _category;
+      _initialDate = _selectedDate;
+    });
+    _amountFocus.requestFocus();
   }
 
   Future<void> _pickDate() async {
@@ -375,11 +503,14 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
         widget.accounts.isNotEmpty &&
         (!_isTransfer || widget.accounts.length > 1);
 
+    final accounts = _accounts;
+
     return AppFormPage(
       title: _title,
       accent: _accent,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
+      closeResult: _savedHere.isNotEmpty,
       child: Form(
         key: _formKey,
         child: Column(
@@ -398,9 +529,19 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                       icon: _heroIcon,
                       color: _accent,
                     ),
+                    if (_savedMessage case final message?) ...[
+                      const SizedBox(height: 12),
+                      AppInlineNotice(
+                        key: const ValueKey('entry-saved-notice'),
+                        icon: Icons.check_circle_outline,
+                        message: message,
+                        color: AppTheme.neonEmerald,
+                      ),
+                    ],
                     const SizedBox(height: 18),
                     _AmountField(
                       controller: _amountController,
+                      focusNode: _amountFocus,
                       color: _accent,
                       autofocus: true,
                     ),
@@ -411,13 +552,21 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                       _AccountDropdown(
                         label: _accountLabel,
                         value: _primaryAccountId,
-                        accounts: widget.accounts,
+                        accounts: accounts,
                         color: _accent,
                         disabledAccountId: _toAccountId,
                         onChanged: (value) {
                           setState(() => _primaryAccountId = value);
                         },
                       ),
+                      if (!_isIncome)
+                        OverspendNotice(
+                          controller: _amountController,
+                          account: accountBalanceById(
+                            accounts,
+                            _primaryAccountId,
+                          ),
+                        ),
                       if (_isTransfer) ...[
                         const SizedBox(height: 12),
                         if (widget.accounts.length < 2)
@@ -431,7 +580,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                           _AccountDropdown(
                             label: 'To account',
                             value: _toAccountId,
-                            accounts: widget.accounts,
+                            accounts: accounts,
                             color: _accent,
                             disabledAccountId: _primaryAccountId,
                             onChanged: (value) {
@@ -469,6 +618,17 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                             setState(() => _category = value);
                           },
                         ),
+                        if (_isExpense)
+                          _BudgetNotice(
+                            controller: _amountController,
+                            budgets: widget.budgets,
+                            transactions: [
+                              ...widget.transactions,
+                              ..._savedHere,
+                            ],
+                            category: _savedCategory,
+                            date: _selectedDate,
+                          ),
                       ],
                       const SizedBox(height: 12),
                       _DateButton(
@@ -508,6 +668,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
               canSave: canSave,
               onCancel: () => Navigator.of(context).maybePop(false),
               onSave: _save,
+              onSaveAndAddAnother: () => _save(addAnother: true),
             ),
           ],
         ),
@@ -842,6 +1003,19 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                           setState(() => _accountId = value);
                         },
                       ),
+                      if (_isTransfer || _transaction.isExpenseLike)
+                        OverspendNotice(
+                          controller: _amountController,
+                          account: accountBalanceById(
+                            widget.accounts,
+                            _accountId,
+                          ),
+                          // The saved amount already left this account; only
+                          // a bigger amount takes more.
+                          alreadyTaken: _transaction.fromAccountId == _accountId
+                              ? _transaction.amount
+                              : 0,
+                        ),
                       if (_isTransfer) ...[
                         const SizedBox(height: 12),
                         _TransferPath(
@@ -1015,9 +1189,11 @@ class _AmountField extends StatelessWidget {
     required this.controller,
     required this.color,
     this.autofocus = false,
+    this.focusNode,
   });
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final Color color;
 
   /// Opens the keyboard on the amount, the first thing typed in a new
@@ -1039,6 +1215,7 @@ class _AmountField extends StatelessWidget {
           ),
           child: TextFormField(
             controller: controller,
+            focusNode: focusNode,
             autofocus: autofocus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textInputAction: TextInputAction.next,
@@ -1124,6 +1301,7 @@ class _PersonDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labels = personLabels(people);
     return DropdownButtonFormField<String>(
       initialValue: requiredPerson ? value : value ?? '',
       isExpanded: true,
@@ -1138,7 +1316,10 @@ class _PersonDropdown extends StatelessWidget {
         ...people.map((person) {
           return DropdownMenuItem(
             value: person.id,
-            child: Text(person.name, overflow: TextOverflow.ellipsis),
+            child: Text(
+              labels[person.id] ?? person.name,
+              overflow: TextOverflow.ellipsis,
+            ),
           );
         }),
       ],
@@ -1381,4 +1562,50 @@ DateTime _dateWithOriginalTime(DateTime date, DateTime original) {
 String _amountText(double value) {
   if (value == value.roundToDouble()) return value.toStringAsFixed(0);
   return value.toString();
+}
+
+/// Warns when the amount typed takes the expense's category over its
+/// budget for that month, or when the category is already over. Saving is
+/// never blocked.
+class _BudgetNotice extends StatelessWidget {
+  const _BudgetNotice({
+    required this.controller,
+    required this.budgets,
+    required this.transactions,
+    required this.category,
+    required this.date,
+  });
+
+  final TextEditingController controller;
+  final List<Budget> budgets;
+  final List<TransactionRecord> transactions;
+  final String? category;
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    if (budgets.isEmpty) return const SizedBox.shrink();
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final warning = budgetWarning(
+          budgets: budgets,
+          transactions: transactions,
+          category: category,
+          date: date,
+          amount: parseAmount(value.text),
+        );
+        if (warning == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: AppInlineNotice(
+            key: const ValueKey('budget-warning-notice'),
+            icon: Icons.pie_chart_outline,
+            message: warning,
+            color: AppTheme.neonRose,
+          ),
+        );
+      },
+    );
+  }
 }
