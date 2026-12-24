@@ -158,18 +158,23 @@ String transactionsCsv(
   return '﻿${rows.map((row) => row.map(_csvField).join(',')).join('\r\n')}\r\n';
 }
 
-/// A full backup in the same shape the Money Master website exports and
-/// imports (Settings > Export Data / Import Data there), so it can be
-/// restored from the website. Rows carry [userId] because the website's
-/// import writes them back as they are, and row-level security only accepts
-/// rows owned by the signed-in user. Investments are included too; the
-/// website ignores what it doesn't know.
+/// A full backup, restored in the app by Settings > Restore from backup
+/// (backup_restore.dart reads exactly this). It has the same shape the Money
+/// Master website exports and imports (Settings > Export Data / Import Data
+/// there). Rows carry [userId] because the website's import writes them
+/// back as they are, and row-level security only accepts rows owned by the
+/// signed-in user; the app's restore ignores it and gives the rows to
+/// whoever restores. Investments, removed built-in categories and quick-add
+/// shortcuts are included too; the website ignores what it doesn't know.
 String backupJson(
   DashboardSnapshot snapshot, {
   required String userId,
   required DateTime exportedAt,
   List<String> customIncomeCategories = const [],
   List<String> customExpenseCategories = const [],
+  List<String> hiddenIncomeCategories = const [],
+  List<String> hiddenExpenseCategories = const [],
+  List<Map<String, dynamic>> quickAddShortcuts = const [],
 }) {
   String at(DateTime value) => toSupabaseTimestamp(value);
 
@@ -245,6 +250,11 @@ String backupJson(
         'income': customIncomeCategories,
         'expense': customExpenseCategories,
       },
+      'hiddenCategories': {
+        'income': hiddenIncomeCategories,
+        'expense': hiddenExpenseCategories,
+      },
+      'quickAddShortcuts': quickAddShortcuts,
     },
   };
   return const JsonEncoder.withIndent('  ').convert(backup);
