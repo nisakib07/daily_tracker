@@ -11,6 +11,7 @@ import 'package:money_master/data/secure_cache_store.dart';
 import 'package:money_master/features/dashboard/dashboard_screen.dart';
 import 'package:money_master/models/money_models.dart';
 import 'package:money_master/shared/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -85,14 +86,18 @@ void main() {
     await cache.close();
   });
 
-  testWidgets('signing out with unsynced changes asks first', (tester) async {
+  testWidgets('signing out with unsynced changes asks first, then deletes '
+      "this phone's copy", (tester) async {
     _useTallView(tester);
+    // Signing out also forgets the synced copy of categories.
+    SharedPreferences.setMockInitialValues({});
     final remote = _FakeRemote(_snapshot());
+    final store = MemoryDashboardCacheStore();
     final cache = CachedMoneyDataSource(
       remote,
       cacheKey: 'user-1',
       staleAfter: const Duration(days: 1),
-      cacheStore: MemoryDashboardCacheStore(),
+      cacheStore: store,
     );
     await cache.fetchDashboard();
     remote.offline = true;
@@ -128,14 +133,23 @@ void main() {
       find.textContaining("1 change hasn't reached the server"),
       findsOneWidget,
     );
+    expect(
+      find.textContaining('Signing out deletes it from this phone.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(signOuts, 0);
+    expect(cache.pendingMutationCount, 1);
 
     await chooseSignOut();
-    await tester.tap(find.text('Sign out anyway'));
+    await tester.tap(find.text('Sign out and delete'));
     await tester.pumpAndSettle();
     expect(signOuts, 1);
+    // Nothing of this account is left on the phone.
+    expect(cache.pendingMutationCount, 0);
+    expect(await store.read('money_master.mutation_queue.user-1'), isNull);
+    expect(await store.read('money_master.dashboard_cache.user-1'), isNull);
     await cache.close();
   });
 
@@ -143,6 +157,7 @@ void main() {
     tester,
   ) async {
     _useTallView(tester);
+    SharedPreferences.setMockInitialValues({});
     final cache = CachedMoneyDataSource(
       _FakeRemote(_snapshot()),
       cacheKey: 'user-1',

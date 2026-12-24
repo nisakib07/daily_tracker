@@ -113,6 +113,30 @@ class PreferencesSync {
     await _oneAtATime(() => _sync(prefs));
   }
 
+  /// Signing out: removes this phone's copy of categories and quick-add
+  /// shortcuts when the account already has it, so it doesn't stay behind
+  /// (the next sign-in brings it back from the account). A copy with changes
+  /// the account hasn't got yet stays; it is never uploaded into another
+  /// account (see the owner check in [_sync]).
+  Future<void> forgetSyncedCopy() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_unsyncedKey) ?? false) return;
+    await Future.wait([
+      for (final key in const [
+        CategoryStore.incomeKey,
+        CategoryStore.expenseKey,
+        CategoryStore.hiddenIncomeKey,
+        CategoryStore.hiddenExpenseKey,
+        QuickAddShortcutStore.key,
+        baseKey,
+        _ownerKey,
+        _updatedAtKey,
+        _unsyncedKey,
+      ])
+        prefs.remove(key),
+    ]);
+  }
+
   Future<void> _oneAtATime(Future<void> Function() sync) async {
     // Without an account there is nothing to sync with.
     if (_account?.userId == null) return;

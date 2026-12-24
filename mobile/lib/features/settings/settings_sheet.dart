@@ -14,6 +14,7 @@ import '../../core/theme_mode_controller.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/category_store.dart';
 import '../../data/data_export.dart';
+import '../../data/export_file_sharer.dart';
 import '../../data/money_repository.dart';
 import '../../data/quick_add_shortcut_store.dart';
 import '../../shared/theme/app_theme.dart';
@@ -45,21 +46,33 @@ Future<void> showSettingsSheet({
 typedef ShareFile = Future<void> Function(ExportFile file, String subject);
 
 Future<void> _shareWithSystemSheet(ExportFile file, String subject) async {
-  await SharePlus.instance.share(
-    ShareParams(
-      files: [
-        XFile.fromData(
-          Uint8List.fromList(file.bytes),
-          mimeType: file.mimeType,
-          name: file.name,
-        ),
-      ],
-      // XFile.fromData ignores name on Android/iOS; this is what names the
-      // file there.
-      fileNameOverrides: [file.name],
-      subject: subject,
+  if (kIsWeb) {
+    // The browser downloads it; nothing is written to a temporary folder.
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            Uint8List.fromList(file.bytes),
+            mimeType: file.mimeType,
+            name: file.name,
+          ),
+        ],
+        fileNameOverrides: [file.name],
+        subject: subject,
+      ),
+    );
+    return;
+  }
+  // Shared from a named file of our own, deleted once the share sheet is
+  // done with it (given only the bytes, share_plus kept its copy forever).
+  await ExportFileSharer(
+    share: (path, mimeType, subject) => SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(path, mimeType: mimeType)],
+        subject: subject,
+      ),
     ),
-  );
+  ).share(file, subject);
 }
 
 class SettingsSheet extends ConsumerStatefulWidget {

@@ -9,6 +9,7 @@ import '../../data/money_repository.dart';
 import '../../data/preferences_sync.dart';
 import '../dashboard/dashboard_screen.dart';
 import 'sign_in_screen.dart';
+import 'sign_out.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -31,6 +32,7 @@ class _AuthGateState extends State<AuthGate> {
     _user = client.auth.currentUser;
     if (_user != null) {
       _dataSource = _createDataSource(_user!);
+      SignedInData.current = _dataSource;
       unawaited(PreferencesSync.instance.pull());
     }
     _subscription = client.auth.onAuthStateChange.listen((event) {
@@ -48,6 +50,7 @@ class _AuthGateState extends State<AuthGate> {
       final nextDataSource = nextUser == null
           ? null
           : _createDataSource(nextUser);
+      SignedInData.current = nextDataSource;
       if (mounted) {
         setState(() {
           _user = nextUser;
@@ -61,6 +64,9 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void dispose() {
     _subscription?.cancel();
+    if (identical(SignedInData.current, _dataSource)) {
+      SignedInData.current = null;
+    }
     unawaited(_dataSource?.close());
     super.dispose();
   }

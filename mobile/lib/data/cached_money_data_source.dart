@@ -49,6 +49,7 @@ class CachedMoneyDataSource
   Object? _lastSyncError;
   bool _needsRemoteRefresh = false;
   bool _closed = false;
+  Future<void>? _saving;
   bool _lastMutationQueued = false;
   int _statusRevision = 0;
 
@@ -323,19 +324,25 @@ class CachedMoneyDataSource
     }
   }
 
-  Future<void> _persist(DashboardSnapshot snapshot) async {
-    try {
-      await _cacheStore.write(
-        _prefsKey,
-        jsonEncode({
-          'version': 1,
-          'saved_at': _lastSyncedAt?.toIso8601String(),
-          'snapshot': snapshot.toJson(),
-        }),
-      );
-    } catch (_) {
-      // Persistence is an optimization; a storage failure must not fail CRUD.
-    }
+  Future<void> _persist(DashboardSnapshot snapshot) {
+    final saving = _saving = () async {
+      try {
+        await _cacheStore.write(
+          _prefsKey,
+          jsonEncode({
+            'version': 1,
+            'saved_at': _lastSyncedAt?.toIso8601String(),
+            'snapshot': snapshot.toJson(),
+          }),
+        );
+      } catch (_) {
+        // Persistence is an optimization; a storage failure must not fail
+        // CRUD.
+      }
+    }();
+    return saving.whenComplete(() {
+      if (identical(_saving, saving)) _saving = null;
+    });
   }
 
   String get _prefsKey => 'money_master.dashboard_cache.$cacheKey';
@@ -773,6 +780,20 @@ class CachedMoneyDataSource
     _closed = true;
     await _snapshotChanges.close();
     await _statusChanges.close();
+  }
+
+  /// Signing out: stops this data source like [close] and deletes what it
+  /// keeps on this phone, the last downloaded snapshot and every change
+  /// waiting to sync or failed. Unsynced changes are lost, so ask first.
+  Future<void> discardLocalData() async {
+    await close();
+    await _mutationQueue.clear();
+    // A snapshot being saved when this was called would bring it back.
+    final saving = _saving;
+    if (saving != null) await saving;
+    await _cacheStore.delete(_prefsKey);
+    _snapshot = null;
+    _savedSinceFetch.clear();
   }
 }
 

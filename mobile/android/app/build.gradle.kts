@@ -45,9 +45,9 @@ android {
     signingConfigs {
         if (hasKeystoreProperties) {
             create("release") {
-                // key.properties and the keystore both live in android/
-                // (rootProject here), not android/app/ - resolve relative
-                // to that, not the app module's own directory.
+                // A relative storeFile is resolved from android/
+                // (rootProject here), not android/app/. CI gives an
+                // absolute path (the runner's temp folder), used as is.
                 storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
                 storePassword = keystoreProperties["storePassword"] as String
                 keyAlias = keystoreProperties["keyAlias"] as String

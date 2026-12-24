@@ -84,4 +84,16 @@ key is expected, and RLS remains the security boundary.
 Dashboard cache and offline mutation payloads are encrypted with AES-256-GCM.
 The encryption key is stored through the platform secure-storage service.
 Android backups are disabled so encrypted values cannot be restored without
-their device key.
+their device key, and `res/xml/data_extraction_rules.xml` also keeps app data
+out of Android 12+ device-to-device transfer.
+
+The Supabase session (access and refresh token) is kept in platform secure
+storage too (`lib/data/secure_session_storage.dart`), not in plain
+SharedPreferences; a session saved there by an older version moves over on
+first launch. Signing out deletes the account's cached data and offline
+queue from the phone (after a warning if changes haven't synced). Export
+files are deleted from the temporary folder after sharing.
+
+The recent-apps preview never shows balances on Android 13+ and iOS. Android
+12 and older can only hide it by marking the window secure, which also blocks
+screenshots, so there it is hidden only while app lock is on.
