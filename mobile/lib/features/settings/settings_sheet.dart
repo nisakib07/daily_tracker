@@ -11,6 +11,8 @@ import '../../core/date_times.dart';
 import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
 import '../../core/theme_mode_controller.dart';
+import '../../data/backup_file_picker.dart';
+import '../../data/backup_restore.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/category_store.dart';
 import '../../data/data_export.dart';
@@ -21,6 +23,7 @@ import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
+import 'restore_backup_screen.dart';
 
 Future<void> showSettingsSheet({
   required BuildContext context,
@@ -75,6 +78,9 @@ Future<void> _shareWithSystemSheet(ExportFile file, String subject) async {
   ).share(file, subject);
 }
 
+/// Asks for a backup file to restore; null when the user cancels.
+typedef PickBackupFile = Future<PickedBackupFile?> Function();
+
 class SettingsSheet extends ConsumerStatefulWidget {
   const SettingsSheet({
     super.key,
@@ -83,6 +89,7 @@ class SettingsSheet extends ConsumerStatefulWidget {
     this.userId,
     this.dataSource,
     this.shareFile = _shareWithSystemSheet,
+    this.pickBackupFile = pickBackupFileFromPhone,
   });
 
   final String? email;
@@ -93,6 +100,7 @@ class SettingsSheet extends ConsumerStatefulWidget {
   final String? userId;
   final CachedMoneyDataSource? dataSource;
   final ShareFile shareFile;
+  final PickBackupFile pickBackupFile;
 
   @override
   ConsumerState<SettingsSheet> createState() => _SettingsSheetState();
@@ -112,6 +120,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   final Set<CategoryKind> _updatingKinds = {};
   bool _isUpdatingQuickAdd = false;
   _ExportKind? _exporting;
+  bool _openingBackup = false;
+
+  /// For quick-add shortcuts; a restore can bring back more.
+  late List<AccountBalance> _accounts = widget.accounts;
   bool _isLoading = true;
   String? _error;
   String? _incomeInputError;
@@ -503,6 +515,16 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             customExpenseCategories: await _store.loadCustom(
               CategoryKind.expense,
             ),
+            hiddenIncomeCategories: await _store.loadHidden(
+              CategoryKind.income,
+            ),
+            hiddenExpenseCategories: await _store.loadHidden(
+              CategoryKind.expense,
+            ),
+            quickAddShortcuts: [
+              for (final shortcut in await _quickAddStore.load())
+                shortcut.toJson(),
+            ],
           ),
         );
       } else {
@@ -559,6 +581,74 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     }
   }
 
+  /// Picks a backup file, checks it, and opens the restore page, which
+  /// shows what restoring it would add before adding anything.
+  Future<void> _restoreBackup() async {
+    final source = widget.dataSource;
+    final userId = widget.userId;
+    if (source == null || userId == null || _openingBackup) return;
+    setState(() {
+      _openingBackup = true;
+      _error = null;
+    });
+    PickedBackupFile? picked;
+    BackupContents? backup;
+    String? problem;
+    try {
+      picked = await widget.pickBackupFile();
+      if (picked != null) backup = parseBackup(picked.contents);
+    } on BackupFormatException catch (error) {
+      problem = error.message;
+    } catch (error) {
+      problem = 'Could not open the file. ${friendlyErrorMessage(error)}';
+    } finally {
+      if (mounted) setState(() => _openingBackup = false);
+    }
+    if (!mounted) return;
+    if (problem != null) {
+      await _showCannotRestore(problem);
+      return;
+    }
+    if (picked == null || backup == null) return;
+
+    await showRestoreBackupScreen(
+      context: context,
+      backup: backup,
+      fileName: picked.name,
+      dataSource: source,
+      userId: userId,
+    );
+    if (!mounted) return;
+    // Categories, shortcuts and accounts may have come back.
+    final snapshot = source.snapshot;
+    if (snapshot != null) {
+      setState(() => _accounts = snapshot.activeAccountBalances);
+    }
+    await _load();
+  }
+
+  Future<void> _showCannotRestore(String message) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const ValueKey('restore-file-problem'),
+        icon: const Icon(Icons.error_outline, color: AppTheme.neonRose),
+        title: const Text(
+          "Can't restore this file",
+          textAlign: TextAlign.center,
+        ),
+        content: Text(message, textAlign: TextAlign.center),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -609,6 +699,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                           _DataExportSection(
                             exporting: _exporting,
                             onExport: _export,
+                            openingBackup: _openingBackup,
+                            onRestore: _restoreBackup,
                           ),
                         ],
                         if (_error != null && !_isLoading) ...[
@@ -700,7 +792,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                           ),
                           const SizedBox(height: 14),
                           _QuickAddSettingsSection(
-                            accounts: widget.accounts,
+                            accounts: _accounts,
                             categories: _expenseCategories,
                             shortcuts: _quickAddShortcuts,
                             isUpdating: _isUpdatingQuickAdd,
@@ -725,14 +817,23 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 enum _ExportKind { csv, backup }
 
 class _DataExportSection extends StatelessWidget {
-  const _DataExportSection({required this.exporting, required this.onExport});
+  const _DataExportSection({
+    required this.exporting,
+    required this.onExport,
+    required this.openingBackup,
+    required this.onRestore,
+  });
 
   final _ExportKind? exporting;
   final ValueChanged<_ExportKind> onExport;
 
+  /// While the file picker is open or the picked file is being checked.
+  final bool openingBackup;
+  final VoidCallback onRestore;
+
   @override
   Widget build(BuildContext context) {
-    final busy = exporting != null;
+    final busy = exporting != null || openingBackup;
     Widget button(_ExportKind kind, IconData icon, String label) {
       final running = exporting == kind;
       return OutlinedButton.icon(
@@ -783,7 +884,7 @@ class _DataExportSection extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Save a copy to Files, Drive or email',
+                        'Save a copy to Files or Drive, or restore one',
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -802,11 +903,23 @@ class _DataExportSection extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             button(_ExportKind.backup, Icons.backup_outlined, 'Full backup'),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('settings-restore-backup'),
+              onPressed: busy ? null : onRestore,
+              icon: openingBackup
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.settings_backup_restore),
+              label: const Text('Restore from backup'),
+            ),
             const SizedBox(height: 10),
             Text(
-              'The CSV opens in Excel or Google Sheets. The backup has '
-              'everything, and can be restored from the Money Master website '
-              '(Settings > Import Data).',
+              'The CSV opens in Excel or Google Sheets. The full backup has '
+              'everything. Restoring one adds back whatever is missing from '
+              'the app, and changes nothing already in it.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),

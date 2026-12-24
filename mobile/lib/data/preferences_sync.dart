@@ -137,6 +137,29 @@ class PreferencesSync {
     ]);
   }
 
+  /// This phone's categories, removed built-ins and quick-add shortcuts, in
+  /// the shape they're synced in.
+  Future<Map<String, dynamic>> phoneCopy() async {
+    return _readLocal(await SharedPreferences.getInstance());
+  }
+
+  /// Restoring a backup: adds the categories, removed built-ins and quick-add
+  /// shortcuts in [fromBackup] that this phone doesn't have
+  /// ([addMissingPreferences]; nothing is removed, and a shortcut on both
+  /// keeps this phone's version), then syncs them to the account. Returns
+  /// whether anything was added.
+  Future<bool> addFromBackup(Map<String, dynamic> fromBackup) async {
+    final prefs = await SharedPreferences.getInstance();
+    // Read, merged and written without awaiting in between, like a sync,
+    // so a sync finishing meanwhile can't be lost.
+    final phone = _readLocal(prefs);
+    final merged = addMissingPreferences(phone: phone, fromBackup: fromBackup);
+    if (_sameJson(merged, phone)) return false;
+    await _writeLocal(prefs, merged);
+    await localChanged();
+    return true;
+  }
+
   Future<void> _oneAtATime(Future<void> Function() sync) async {
     // Without an account there is nothing to sync with.
     if (_account?.userId == null) return;
@@ -352,6 +375,20 @@ Map<String, dynamic> mergePreferences({
     same: _sameJson,
   );
   return merged;
+}
+
+/// [phone]'s preferences plus whatever [fromBackup] has that they don't, as
+/// a restore adds them: [mergePreferences] with nothing as the base, so no
+/// item is removed and an item on both sides keeps the phone's version.
+Map<String, dynamic> addMissingPreferences({
+  required Map<String, dynamic> phone,
+  required Map<String, dynamic> fromBackup,
+}) {
+  return mergePreferences(
+    base: const <String, dynamic>{},
+    local: phone,
+    remote: fromBackup,
+  );
 }
 
 List<T> _mergeItems<T>({

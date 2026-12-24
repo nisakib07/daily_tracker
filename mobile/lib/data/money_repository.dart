@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../core/app_logger.dart';
 import '../core/date_times.dart';
 import '../models/money_models.dart';
+import 'backup_restore.dart';
 import 'category_store.dart';
 import 'loan_position.dart';
 import 'offline_mutation_queue.dart';
@@ -467,7 +468,8 @@ class MoneyRepository
         MoneyDataSource,
         AdvancedMoneyDataSource,
         IdempotentMoneyMutationExecutor,
-        CategoryRenamer {
+        CategoryRenamer,
+        BackupRestorer {
   /// [currentUserId] replaces the signed-in user's id (for tests).
   MoneyRepository(this.client, {String? Function()? currentUserId})
     : _userIdOverride = currentUserId;
@@ -476,6 +478,10 @@ class MoneyRepository
   final String? Function()? _userIdOverride;
   bool? _advancedRpcAvailable;
   bool? _mutationRpcAvailable;
+
+  /// Whether restore_backup (scripts/009_restore_backup.sql) is installed;
+  /// null until the first restore asks.
+  bool? _restoreRpcAvailable;
 
   /// Mutation kinds the server's apply_money_mutation doesn't know yet
   /// (set_budgets and rename_category need migration 005). They're written
@@ -498,6 +504,11 @@ class MoneyRepository
 
   /// How long one read (a table, or a page of transactions) may take.
   static const readTimeout = Duration(seconds: 30);
+
+  /// How long one part of a restore (up to [restoreRowsPerRequest] rows)
+  /// may take. One that times out may still have been saved; restoring
+  /// again skips whatever was.
+  static const restoreTimeout = Duration(seconds: 60);
 
   static const _transactionColumns =
       'id,type,amount,from_account_id,to_account_id,person_id,'
@@ -1395,6 +1406,159 @@ class MoneyRepository
 
   String _renameKey(Map<String, dynamic> payload) =>
       '${payload['kind']}|${payload['from']}|${payload['to']}';
+
+  /// One request of a backup restore (see backup_restore.dart): adds the
+  /// rows that aren't saved, for the signed-in user, keeping their ids and
+  /// timestamps. Never queued: it needs a connection.
+  ///
+  /// With migration 009 it's one call to restore_backup, which the server
+  /// runs in one transaction. Without it the same rows are written to the
+  /// tables directly, each insert skipping ids already taken.
+  @override
+  Future<RestoreCounts> restoreChunk(RestoreChunk chunk) async {
+    final userId = _currentUserId();
+    if (userId == null) {
+      throw const AuthException('You must be signed in to restore a backup.');
+    }
+    if (_restoreRpcAvailable != false) {
+      try {
+        final answer = await _timed(
+          () => client.rpc(
+            'restore_backup',
+            params: {'p_backup': chunk.toJson()},
+          ),
+          restoreTimeout,
+        );
+        _restoreRpcAvailable = true;
+        return RestoreCounts.fromServer(answer);
+      } on PostgrestException catch (error) {
+        if (!_isMissingRpc(error)) rethrow;
+        _restoreRpcAvailable = false;
+      }
+    }
+    return _restoreChunkDirectly(chunk, userId);
+  }
+
+  /// [restoreChunk] without migration 009: an insert per table, in the
+  /// same order, each ignoring rows whose id is already taken ("on conflict
+  /// do nothing"), so it's as safe to repeat.
+  Future<RestoreCounts> _restoreChunkDirectly(
+    RestoreChunk chunk,
+    String userId,
+  ) async {
+    Future<int> addMissing(
+      String table,
+      List<Map<String, dynamic>> rows,
+    ) async {
+      if (rows.isEmpty) return 0;
+      final added = await _timed(
+        () => client
+            .from(table)
+            .upsert(
+              [
+                for (final row in rows) {...row, 'user_id': userId},
+              ],
+              onConflict: 'id',
+              ignoreDuplicates: true,
+            )
+            // Only the rows actually inserted come back.
+            .select('id'),
+        restoreTimeout,
+      );
+      return added.length;
+    }
+
+    // archived_at only exists from migration 006 on, so it's only sent when
+    // an account has one.
+    final accounts = chunk[BackupTable.accounts];
+    final anyArchived = accounts.any((row) => row['archived_at'] != null);
+    final accountsAdded = await addMissing('accounts', [
+      for (final row in accounts)
+        anyArchived ? row : (Map.of(row)..remove('archived_at')),
+    ]);
+    final peopleAdded = await addMissing('people', chunk[BackupTable.people]);
+    final investmentsAdded = await addMissing(
+      'investments',
+      chunk[BackupTable.investments],
+    );
+
+    // Like restore_backup: a transaction is only added when its accounts,
+    // person and investment are this user's own.
+    final transactions = chunk[BackupTable.transactions];
+    final linked = await _withOwnLinks(transactions);
+    final transactionsAdded = await addMissing('transactions', linked);
+
+    final budgets = chunk[BackupTable.budgets];
+    int budgetsAdded;
+    try {
+      budgetsAdded = await addMissing('budgets', budgets);
+    } on PostgrestException catch (error) {
+      // A budget for one of these months and categories was set since the
+      // restore was checked: add the others one by one, keeping that one.
+      if (error.code != '23505') rethrow;
+      budgetsAdded = 0;
+      for (final row in budgets) {
+        try {
+          budgetsAdded += await addMissing('budgets', [row]);
+        } on PostgrestException catch (rowError) {
+          if (rowError.code != '23505') rethrow;
+        }
+      }
+    }
+
+    return RestoreCounts(
+      added: {
+        BackupTable.accounts: accountsAdded,
+        BackupTable.people: peopleAdded,
+        BackupTable.investments: investmentsAdded,
+        BackupTable.transactions: transactionsAdded,
+        BackupTable.budgets: budgetsAdded,
+      },
+      transactionsLeftOut: transactions.length - linked.length,
+    );
+  }
+
+  /// The [transactions] whose accounts, person and investment the
+  /// signed-in user can see, which row-level security limits to their own.
+  Future<List<Map<String, dynamic>>> _withOwnLinks(
+    List<Map<String, dynamic>> transactions,
+  ) async {
+    if (transactions.isEmpty) return transactions;
+    Future<Set<String>> visible(String table, Iterable<Object?> ids) async {
+      final wanted = {
+        for (final id in ids)
+          if (id is String) id,
+      };
+      if (wanted.isEmpty) return const {};
+      final rows = await _timed(
+        () => client.from(table).select('id').inFilter('id', wanted.toList()),
+      );
+      return {for (final row in rows) row['id'].toString().toLowerCase()};
+    }
+
+    final accounts = await visible('accounts', [
+      for (final row in transactions) ...[
+        row['from_account_id'],
+        row['to_account_id'],
+      ],
+    ]);
+    final people = await visible('people', [
+      for (final row in transactions) row['person_id'],
+    ]);
+    final investments = await visible('investments', [
+      for (final row in transactions) row['investment_id'],
+    ]);
+    bool has(Object? id, Set<String> within) =>
+        id == null || within.contains(id);
+    return [
+      for (final row in transactions)
+        if (has(row['from_account_id'], accounts) &&
+            has(row['to_account_id'], accounts) &&
+            has(row['person_id'], people) &&
+            has(row['investment_id'], investments))
+          row,
+    ];
+  }
 
   @override
   Future<void> deleteTransaction(String transactionId) async {

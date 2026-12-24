@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../core/date_times.dart';
+import 'backup_restore.dart';
 import 'category_store.dart';
 import 'money_repository.dart';
 import '../models/money_models.dart';
@@ -146,6 +147,35 @@ class CachedMoneyDataSource
     );
     _needsRemoteRefresh = true;
     await refresh();
+  }
+
+  /// Adds what [plan] found missing from a backup (see backup_restore.dart).
+  /// Needs a connection: it isn't queued, since it can be thousands of rows
+  /// and each part is safe to send again. Then downloads everything again,
+  /// so the dashboard and this phone's cache show what was added; also when
+  /// it stops partway ([RestoreStoppedException]), since part got through.
+  Future<RestoreCounts> restoreBackup(
+    RestorePlan plan, {
+    void Function(RestoreProgress progress)? onProgress,
+  }) async {
+    final source = remote;
+    if (source is! BackupRestorer) {
+      throw UnsupportedError('This data source cannot restore backups.');
+    }
+    try {
+      return await runRestore(
+        plan,
+        source as BackupRestorer,
+        onProgress: onProgress,
+      );
+    } finally {
+      _needsRemoteRefresh = true;
+      try {
+        await refresh();
+      } catch (_) {
+        // Offline again: the next refresh brings what was added.
+      }
+    }
   }
 
   Future<void> discardFailedMutation(String id) async {
