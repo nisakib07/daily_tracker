@@ -63,15 +63,16 @@ class BudgetEntrySheet extends StatefulWidget {
 
 class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
   final _newCategoryController = TextEditingController();
+  final _scrollController = ScrollController();
   final _controllers = <String, TextEditingController>{};
   late List<String> _categories;
   bool _isSaving = false;
   bool _isSuggesting = false;
   String? _error;
 
-  /// Shown after Copy last month, in the form rather than a snack bar,
-  /// which would cover the Save button.
-  String? _copiedMessage;
+  /// What Suggest or Copy last month did, shown at the top of the form. Not
+  /// a snack bar: that would cover the Save Budgets button for seconds.
+  _BudgetNotice? _notice;
   String? _categoryError;
 
   @override
@@ -121,6 +122,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
   @override
   void dispose() {
     _newCategoryController.dispose();
+    _scrollController.dispose();
     for (final controller in _controllers.values) {
       controller.dispose();
     }
@@ -150,9 +152,14 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
   Future<void> _suggestBudgets() async {
     final history = summarizeBudgetHistory(transactions: widget.transactions);
     if (!history.hasEnoughData) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(history.insufficientDataMessage)));
+      _showNotice(
+        _BudgetNotice(
+          key: 'budget-suggest-notice',
+          icon: Icons.info_outline,
+          color: AppTheme.neonAmber,
+          message: history.insufficientDataMessage,
+        ),
+      );
       return;
     }
 
@@ -175,11 +182,14 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
       }
       _error = null;
     });
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(summary)));
+    _showNotice(
+      _BudgetNotice(
+        key: 'budget-suggest-notice',
+        icon: Icons.lightbulb_outline,
+        color: AppTheme.neonAmber,
+        message: amounts.isEmpty ? summary : '$summary Save to keep them.',
+      ),
+    );
   }
 
   /// Fills every category with last month's budget (and empties the ones
@@ -199,11 +209,32 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
         entry.value.text = _initialText(previous[entry.key]);
       }
       _error = null;
-      final count = previous.length;
-      _copiedMessage =
-          'Filled in $count budget${count == 1 ? '' : 's'} from last month. '
-          'Save to keep them.';
     });
+    final count = previous.length;
+    _showNotice(
+      _BudgetNotice(
+        key: 'budget-copied-notice',
+        icon: Icons.content_copy_outlined,
+        color: AppTheme.neonCyan,
+        message:
+            'Filled in $count budget${count == 1 ? '' : 's'} from last month. '
+            'Save to keep them.',
+      ),
+    );
+  }
+
+  /// Shows [notice] at the top of the form, scrolling up to it when the
+  /// form was scrolled down.
+  void _showNotice(_BudgetNotice notice) {
+    if (!mounted) return;
+    setState(() => _notice = notice);
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   double get _plannedTotal {
@@ -366,6 +397,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
           Expanded(
             child: SingleChildScrollView(
               key: const ValueKey('budget-form-scroll'),
+              controller: _scrollController,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: appFormContentPadding(context),
               child: Column(
@@ -377,13 +409,13 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
                     icon: Icons.account_balance_wallet_outlined,
                     color: AppTheme.neonCyan,
                   ),
-                  if (_copiedMessage case final message?) ...[
+                  if (_notice case final notice?) ...[
                     const SizedBox(height: 12),
                     AppInlineNotice(
-                      key: const ValueKey('budget-copied-notice'),
-                      icon: Icons.content_copy_outlined,
-                      message: message,
-                      color: AppTheme.neonCyan,
+                      key: ValueKey(notice.key),
+                      icon: notice.icon,
+                      message: notice.message,
+                      color: notice.color,
                     ),
                   ],
                   const SizedBox(height: 18),
@@ -483,6 +515,21 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
       ),
     );
   }
+}
+
+/// A message at the top of Set Budgets.
+class _BudgetNotice {
+  const _BudgetNotice({
+    required this.key,
+    required this.icon,
+    required this.color,
+    required this.message,
+  });
+
+  final String key;
+  final IconData icon;
+  final Color color;
+  final String message;
 }
 
 class _BudgetAmountRow extends StatelessWidget {

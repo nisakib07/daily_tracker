@@ -21,6 +21,7 @@ import '../../data/money_repository.dart';
 import '../../data/quick_add_shortcut_store.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
+import '../../shared/widgets/app_messages.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
 import 'restore_backup_screen.dart';
@@ -374,15 +375,12 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       }
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            source == null
-                ? 'Renamed "$category" to "$renamed".'
-                : 'Renamed "$category" to "$renamed", including saved '
-                      'transactions and budgets.',
-          ),
-        ),
+      showAppMessage(
+        context,
+        source == null
+            ? 'Renamed "$category" to "$renamed".'
+            : 'Renamed "$category" to "$renamed", including saved '
+                  'transactions and budgets.',
       );
     } catch (error) {
       if (!mounted) return;
@@ -533,10 +531,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         );
         if (inPeriod.isEmpty) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('No transactions in ${period.description}.'),
-              ),
+            showAppMessage(
+              context,
+              'No transactions in ${period.description}.',
             );
           }
           return;
@@ -566,9 +563,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               '${pending == 1 ? 'is' : 'are'} not included yet.',
       ];
       if (notes.isNotEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(notes.join(' '))));
+        showAppMessage(context, notes.join(' '));
       }
     } catch (error) {
       if (mounted) {
@@ -1190,12 +1185,9 @@ class _SecuritySection extends ConsumerWidget {
                     .read(dailyReminderProvider.notifier)
                     .setEnabled(value);
                 if (!granted && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Notification permission was denied. Enable it in your phone settings to use reminders.',
-                      ),
-                    ),
+                  showAppMessage(
+                    context,
+                    'Notification permission was denied. Enable it in your phone settings to use reminders.',
                   );
                 }
               },

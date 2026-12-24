@@ -54,12 +54,16 @@ Future<void> showPersonHistorySheet({
   required BuildContext context,
   required Person person,
   required List<TransactionRecord> transactions,
+  List<Person> people = const [],
 }) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (context) =>
-          PersonHistorySheet(person: person, transactions: transactions),
+      builder: (context) => PersonHistorySheet(
+        person: person,
+        transactions: transactions,
+        people: people,
+      ),
     ),
   );
 }
@@ -812,10 +816,15 @@ class PersonHistorySheet extends StatelessWidget {
     super.key,
     required this.person,
     required this.transactions,
+    this.people = const [],
   });
 
   final Person person;
   final List<TransactionRecord> transactions;
+
+  /// Everyone, so the page title can tell [person] apart from someone with
+  /// the same name ("Rahim · 01711-000000"), as lists and pickers do.
+  final List<Person> people;
 
   @override
   Widget build(BuildContext context) {
@@ -829,7 +838,7 @@ class PersonHistorySheet extends StatelessWidget {
     final status = receive ? 'They owe you' : 'You owe';
 
     return AppFormPage(
-      title: person.name,
+      title: personLabel(people, person),
       accent: color,
       child: SingleChildScrollView(
         padding: appFormContentPadding(context),

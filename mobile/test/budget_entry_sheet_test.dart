@@ -149,31 +149,13 @@ void main() {
   testWidgets('Suggest fills budget fields from real spending history', (
     tester,
   ) async {
-    final transactions = [
-      _tx(
-        id: 'income',
-        type: 'income',
-        amount: 60000,
-        daysAgo: 25,
-        toAccount: true,
-      ),
-      for (var i = 1; i <= 30; i++)
-        _tx(
-          id: 'e$i',
-          type: 'expense',
-          amount: 500,
-          daysAgo: i,
-          category: 'Food',
-        ),
-    ];
-
     await _pumpOnPhone(
       tester,
       BudgetEntrySheet(
         month: DateTime(2026, 7),
         categories: const ['Food'],
         existingBudgets: const {},
-        transactions: transactions,
+        transactions: _foodHistory(),
       ),
     );
     await tester.pumpAndSettle();
@@ -189,11 +171,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'Suggest shows a notice instead of guessing without enough history',
-    (tester) async {
-      await _pumpOnPhone(
+  for (final size in const [Size(320, 568), Size(1440, 900)]) {
+    final label = '${size.width.toInt()}x${size.height.toInt()}';
+
+    testWidgets("Suggest's summary stays clear of Save Budgets ($label)", (
+      tester,
+    ) async {
+      await _pumpAt(
         tester,
+        size,
+        BudgetEntrySheet(
+          month: DateTime(2026, 7),
+          categories: _manyCategories,
+          existingBudgets: const {},
+          transactions: _foodHistory(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Scrolled down first: the notice at the top comes back into view.
+      await tester.drag(
+        find.byKey(const ValueKey('budget-form-scroll')),
+        const Offset(0, -900),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('budget-suggest')));
+      await tester.pumpAndSettle();
+
+      final notice = find.byKey(const ValueKey('budget-suggest-notice'));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(notice.hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(
+          of: notice,
+          matching: find.textContaining('Save to keep them.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(FilledButton, 'Save Budgets').hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Suggest without history says so in the form ($label)', (
+      tester,
+    ) async {
+      await _pumpAt(
+        tester,
+        size,
         BudgetEntrySheet(
           month: DateTime(2026, 7),
           categories: const [],
@@ -206,10 +233,22 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('budget-suggest')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Not enough history yet'), findsOneWidget);
+      final notice = find.byKey(const ValueKey('budget-suggest-notice'));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(
+        find.descendant(
+          of: notice,
+          matching: find.textContaining('Not enough history yet'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(FilledButton, 'Save Budgets').hitTestable(),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
-    },
-  );
+    });
+  }
 
   testWidgets('Budget helper opens the editor as a full-page route', (
     tester,
@@ -249,13 +288,39 @@ void main() {
   });
 }
 
-Future<void> _pumpOnPhone(WidgetTester tester, Widget child) async {
-  tester.view.physicalSize = const Size(320, 568);
+Future<void> _pumpOnPhone(WidgetTester tester, Widget child) =>
+    _pumpAt(tester, const Size(320, 568), child);
+
+Future<void> _pumpAt(WidgetTester tester, Size size, Widget child) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: child));
 }
+
+const _manyCategories = [
+  'Food',
+  'Transport',
+  'Shopping',
+  'Bills',
+  'Rent',
+  'Health',
+  'Education',
+];
+
+/// ৳60,000 income and ৳500 of food a day for 30 days.
+List<TransactionRecord> _foodHistory() => [
+  _tx(
+    id: 'income',
+    type: 'income',
+    amount: 60000,
+    daysAgo: 25,
+    toAccount: true,
+  ),
+  for (var i = 1; i <= 30; i++)
+    _tx(id: 'e$i', type: 'expense', amount: 500, daysAgo: i, category: 'Food'),
+];
 
 TransactionRecord _tx({
   required String id,

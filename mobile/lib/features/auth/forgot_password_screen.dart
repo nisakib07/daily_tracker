@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/error_messages.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_form_page.dart';
+import '../../shared/widgets/app_messages.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 
 /// The auth calls the reset flow makes, behind an interface so widget tests
@@ -124,9 +125,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       await widget.auth.setNewPassword(_passwordController.text);
     });
     if (!saved || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Password updated. You're signed in.")),
-    );
+    showAppMessage(context, "Password updated. You're signed in.");
     Navigator.of(context).pop();
   }
 

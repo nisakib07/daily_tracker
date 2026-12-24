@@ -62,6 +62,129 @@ void main() {
       expect(isFixedCostCategory('Parenting'), isFalse);
       expect(isFixedCostCategory('Gaming'), isFalse);
     });
+
+    test('a Banglish rent is kept like an English one', () {
+      final suggestion = suggestBudgets(
+        transactions: [
+          _ago('salary', 'income', 30000, 25, 'Beton'),
+          _ago('rent', 'expense', 15000, 20, 'Basha bhara'),
+          for (var day = 1; day <= 30; day++)
+            _ago('food-$day', 'expense', 500, day, 'Bazar'),
+        ],
+      );
+
+      expect(suggestion.amounts, {'Basha bhara': 15000, 'Bazar': 9000});
+      expect(suggestion.summary, contains('Basha bhara stays as it is'));
+    });
+  });
+
+  group('fixed costs in Banglish and Bangla', () {
+    test('rent', () {
+      _expectFixedCost(true, [
+        'Bhara',
+        'Basha bhara',
+        'basha vara',
+        'Basa vhara',
+        'Bashabhara',
+        'Ghor Bhara',
+        'ভাড়া',
+        'বাসা ভাড়া',
+        'বাসাভাড়া',
+        'ভাড়ার টাকা',
+        'বাসাভাড়ার খরচ',
+      ]);
+    });
+
+    test('bills and utilities', () {
+      _expectFixedCost(true, [
+        'Bidyut',
+        'BIDDUT',
+        'Current bill',
+        'Current',
+        'বিদ্যুৎ',
+        'বিদ্যুৎ বিল',
+        'বিদ্যুতের বিল',
+        'Gas',
+        'গ্যাস',
+        'গ্যাসের বিল',
+        'Gas cylinder',
+        'Pani',
+        'Paani bill',
+        'পানি',
+        'পানির বিল',
+        'Net',
+        'Net bill',
+        'Wifi',
+        'Wi-Fi',
+        'Internet',
+        'ইন্টারনেট',
+        'নেট বিল',
+        'ওয়াইফাই',
+        'বিল',
+        'বিলের টাকা',
+      ]);
+    });
+
+    test('instalments, savings schemes, school and salaries paid out', () {
+      _expectFixedCost(true, [
+        'DPS',
+        'ডিপিএস',
+        'Kisti',
+        'Bike kisti',
+        'Kistir taka',
+        'কিস্তি',
+        'কিস্তির টাকা',
+        'School fee',
+        'Coaching',
+        'স্কুল',
+        'স্কুলের বেতন',
+        'Beton',
+        "Bua'r beton",
+        'বেতন',
+        'বুয়ার বেতন',
+        'Driver salary',
+      ]);
+    });
+
+    test('Bangla typed with other code points matches the same', () {
+      // ড় as one letter, and as ড plus a dot below.
+      _expectFixedCost(true, [
+        'ভা\u09DCা',
+        'ভা\u09A1\u09BCা',
+        'বাসাভা\u09A1\u09BCার',
+      ]);
+      // ৎ as one letter, and as ত, hasant and a zero-width joiner.
+      _expectFixedCost(true, ['বিদ্যু\u09CE', 'বিদ্যু\u09A4\u09CD\u200D']);
+    });
+
+    test('look-alikes are not fixed costs', () {
+      _expectFixedCost(false, [
+        'Netflix',
+        'Rickshaw bhara',
+        'Bus vara',
+        'CNG bhara',
+        'Gari bhara',
+        'Car rent',
+        'বাস ভাড়া',
+        'রিকশা ভাড়া',
+        'গাড়িভাড়া',
+        'গাড়ির ভাড়া',
+        'Pani puri',
+        'Water bottle',
+        'Gas er oshudh',
+        'Gari gas',
+        'Gastric',
+        'গ্যাস্ট্রিক',
+        'বিলাসিতা',
+        'জাপানি খাবার',
+        'Mosquito net',
+        'Varanasi trip',
+        'Bazar',
+        'Paan',
+        'টিউশনি',
+        '',
+      ]);
+    });
   });
 
   group('spending tips and Mimi time', () {
@@ -151,4 +274,10 @@ TransactionRecord _on(
     occurredAt: date,
     createdAt: date,
   );
+}
+
+void _expectFixedCost(bool fixed, List<String> names) {
+  for (final name in names) {
+    expect(isFixedCostCategory(name), fixed, reason: name);
+  }
 }

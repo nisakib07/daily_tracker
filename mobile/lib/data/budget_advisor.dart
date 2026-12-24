@@ -153,33 +153,254 @@ class _Totals {
 }
 
 /// Whether [category] is a fixed cost (rent, bills, school fees, a loan
-/// instalment), which a budget suggestion keeps as it is rather than cut.
+/// instalment, a salary paid out), which a budget suggestion keeps as it is
+/// rather than cut.
+///
+/// Knows English, Banglish and Bangla names: "House rent", "Basha bhara",
+/// "বাসা ভাড়া", "Bidyut", "বিদ্যুতের বিল", "Kisti", "Buar beton". Words
+/// match whole and ignoring case, so "Netflix" isn't "Net", and a Bangla
+/// word may carry a case ending ("ভাড়ার", "বিলের"). Rent next to a vehicle
+/// is a fare ("Rickshaw bhara", "বাস ভাড়া"), not a fixed cost.
 bool isFixedCostCategory(String category) {
-  final words = category
-      .toLowerCase()
-      .split(RegExp('[^a-z]+'))
-      .where((word) => word.isNotEmpty);
-  return words.any(_fixedCostWords.contains);
+  final words = _categoryWords(category);
+  for (var i = 0; i < words.length; i++) {
+    final word = words[i];
+    if (i + 1 < words.length &&
+        _fixedCostPhrases.contains('$word ${words[i + 1]}')) {
+      return true;
+    }
+    if (!_fixedCostWords.contains(word)) continue;
+    final unless = _notFixedNextTo[word];
+    if (unless != null && words.any(unless.contains)) continue;
+    return true;
+  }
+  return false;
 }
 
-const _fixedCostWords = {
+/// The words of a category name as [isFixedCostCategory] compares them:
+/// lowercase, Bangla spelled one way, a Bangla case ending taken off a word
+/// it knows, and rent written onto the word before it ("বাসাভাড়া",
+/// "Bashabhara") split off.
+List<String> _categoryWords(String category) {
+  final text = _sameBanglaSpelling(category.toLowerCase());
+  final words = <String>[];
+  for (final match in _wordPattern.allMatches(text)) {
+    final word = match[0]!;
+    final rent = _rentAtEnd(word);
+    if (rent == null) {
+      words.add(_withoutBanglaEnding(word));
+    } else {
+      words
+        ..add(_withoutBanglaEnding(word.substring(0, rent)))
+        ..add(_withoutBanglaEnding(word.substring(rent)));
+    }
+  }
+  return words;
+}
+
+/// Runs of English letters, or of Bangla letters and signs (Bangla digits
+/// and the taka sign aren't part of a word).
+final _wordPattern = RegExp('[a-z]+|[\u0980-\u09E3\u09F0\u09F1]+');
+
+/// Where rent starts in a word that has more in front of it, like
+/// "বাসাভাড়ার" or "bashabhara"; null when it doesn't end in rent.
+int? _rentAtEnd(String word) {
+  for (final rent in _rentWords) {
+    final at = word.lastIndexOf(rent);
+    if (at <= 0) continue;
+    final ending = word.substring(at + rent.length);
+    if (ending.isEmpty || _banglaEndings.contains(ending)) return at;
+  }
+  return null;
+}
+
+/// [word] without a Bangla case ending ("ভাড়ার" -> "ভাড়া", "বিদ্যুতের" ->
+/// "বিদ্যুত"), only when what's left is a word this file knows.
+String _withoutBanglaEnding(String word) {
+  if (_knownWords.contains(word)) return word;
+  for (final ending in _banglaEndings) {
+    if (!word.endsWith(ending)) continue;
+    final stem = word.substring(0, word.length - ending.length);
+    if (_knownWords.contains(stem)) return stem;
+  }
+  return word;
+}
+
+/// The same Bangla text can be typed with different code points: ড়, ঢ় and
+/// য় as one letter or as a letter and a dot below, and ৎ as ত, hasant and a
+/// zero-width joiner. Keyboards differ, so all are made the same here.
+String _sameBanglaSpelling(String text) => text
+    .replaceAll('\u09A4\u09CD\u200D', '\u09CE')
+    .replaceAll('\u09A1\u09BC', '\u09DC')
+    .replaceAll('\u09A2\u09BC', '\u09DD')
+    .replaceAll('\u09AF\u09BC', '\u09DF')
+    .replaceAll(RegExp('[\u200C\u200D]'), '');
+
+Set<String> _spelled(Iterable<String> words) => {
+  for (final word in words) _sameBanglaSpelling(word),
+};
+
+/// Rent, and the Banglish and Bangla for it.
+final _rentWords = _spelled(['ভাড়া', 'bhara', 'vhara', 'vara']);
+
+final _fixedCostWords = _spelled([
+  // English
   'rent',
   'bill',
   'bills',
   'utility',
   'utilities',
   'electricity',
+  'electric',
   'gas',
   'water',
   'internet',
+  'net',
+  'wifi',
+  'broadband',
   'education',
   'tuition',
   'school',
+  'coaching',
   'emi',
   'installment',
   'instalment',
   'insurance',
   'dps',
+  'salary',
+  // Banglish
+  ..._rentWords,
+  'bidyut',
+  'biddut',
+  'biddyut',
+  'current',
+  'pani',
+  'paani',
+  'kisti',
+  'kisty',
+  'kistir',
+  'beton',
+  // Bangla
+  'বিদ্যুৎ',
+  'বিদ্যুত',
+  'কারেন্ট',
+  'গ্যাস',
+  'পানি',
+  'ইন্টারনেট',
+  'নেট',
+  'ওয়াইফাই',
+  'বিল',
+  'কিস্তি',
+  'বেতন',
+  'স্কুল',
+  'কোচিং',
+  'টিউশন',
+  'শিক্ষা',
+  'বীমা',
+  'ডিপিএস',
+]);
+
+/// Two words that together are a fixed cost ("Wi-Fi").
+final _fixedCostPhrases = _spelled(['wi fi', 'ওয়াই ফাই']);
+
+/// A vehicle or trip: rent next to one is a fare.
+final _vehicleWords = _spelled([
+  'rickshaw',
+  'riksha',
+  'ricksha',
+  'riksa',
+  'rikshaw',
+  'bus',
+  'cng',
+  'car',
+  'gari',
+  'gaari',
+  'gadi',
+  'train',
+  'tren',
+  'launch',
+  'boat',
+  'nouka',
+  'taxi',
+  'cab',
+  'uber',
+  'pathao',
+  'auto',
+  'tempo',
+  'leguna',
+  'van',
+  'bike',
+  'plane',
+  'flight',
+  'transport',
+  'travel',
+  'jatayat',
+  'fare',
+  'রিকশা',
+  'রিক্সা',
+  'বাস',
+  'সিএনজি',
+  'গাড়ি',
+  'গাড়ী',
+  'ট্রেন',
+  'লঞ্চ',
+  'নৌকা',
+  'ট্যাক্সি',
+  'উবার',
+  'পাঠাও',
+  'অটো',
+  'ভ্যান',
+  'বাইক',
+  'বিমান',
+  'যাতায়াত',
+]);
+
+/// Fixed-cost words that mean something else next to certain words: rent
+/// next to a vehicle is a fare, "Pani puri" is food, "Gas er oshudh" is
+/// medicine and "Mosquito net" is shopping.
+final _notFixedNextTo = <String, Set<String>>{
+  for (final rent in [..._rentWords, 'rent']) rent: _vehicleWords,
+  for (final gas in _spelled(['gas', 'গ্যাস']))
+    gas: {
+      ..._vehicleWords,
+      ..._spelled(['oshudh', 'osudh', 'medicine', 'ওষুধ', 'ঔষধ']),
+    },
+  for (final water in _spelled(['water', 'pani', 'paani', 'পানি']))
+    water: _spelled([
+      'puri',
+      'fuchka',
+      'phuchka',
+      'bottle',
+      'botol',
+      'পুরি',
+      'ফুচকা',
+      'বোতল',
+    ]),
+  'net': {'mosquito'},
+};
+
+/// Bangla case endings a word may carry ("ভাড়ার", "বিলের", "কিস্তিটা"),
+/// longest first.
+final _banglaEndings = _spelled([
+  'য়ের',
+  'গুলো',
+  'টার',
+  'টির',
+  'ের',
+  'এর',
+  'টা',
+  'টি',
+  'তে',
+  'র',
+  'ে',
+  'য়',
+]).toList()..sort((a, b) => b.length.compareTo(a.length));
+
+/// The words a Bangla ending may be taken off.
+final _knownWords = {
+  ..._fixedCostWords,
+  ..._vehicleWords,
+  for (final words in _notFixedNextTo.values) ...words,
 };
 
 /// The most a suggestion cuts one category, as a share of what's usually

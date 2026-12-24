@@ -20,6 +20,7 @@ import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/theme/transaction_colors.dart';
 import '../../shared/widgets/app_dialogs.dart';
+import '../../shared/widgets/app_messages.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
 import '../accounts/account_create_sheet.dart';
@@ -413,6 +414,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       context: context,
       person: person,
       transactions: snapshot.transactions,
+      people: snapshot.people,
     );
   }
 
@@ -825,11 +827,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _showSnack(String message) => showAppMessage(context, message);
 
   void _changeTab(DashboardTab tab, {bool reveal = false}) {
     setState(() => _activeTab = tab);

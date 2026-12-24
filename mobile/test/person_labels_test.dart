@@ -92,6 +92,38 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('loan history title tells namesakes apart ($label)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        size,
+        PersonHistorySheet(
+          person: _rahimNote,
+          people: [_abir, _rahimPhone, _rahimNote],
+          transactions: const [],
+        ),
+      );
+      expect(_pageTitle('Rahim · Office'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('loan history title keeps a unique name plain ($label)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        size,
+        PersonHistorySheet(
+          person: _abir,
+          people: [_abir, _rahimPhone, _rahimNote],
+          transactions: const [],
+        ),
+      );
+      expect(_pageTitle('Abir'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('people with the same name differ in the loan form ($label)', (
       tester,
     ) async {
@@ -176,6 +208,9 @@ void main() {
     expect(notice, findsOneWidget);
   });
 }
+
+Finder _pageTitle(String text) =>
+    find.descendant(of: find.byType(AppBar), matching: find.text(text));
 
 void _expectAmount(WidgetTester tester, String id, String text, Color color) {
   final amount = tester.widget<Text>(
