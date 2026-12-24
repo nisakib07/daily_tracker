@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_logger.dart';
 import '../../core/date_times.dart';
+import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
 import '../../core/mimi_time.dart';
 import '../../core/person_labels.dart';
@@ -16,6 +18,7 @@ import '../../data/cached_money_data_source.dart';
 import '../../data/category_store.dart';
 import '../../data/money_repository.dart';
 import '../../data/reconcile.dart';
+import '../../data/recurring.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/theme/transaction_colors.dart';
@@ -32,6 +35,10 @@ import '../auth/sign_out.dart';
 import '../budget/budget_entry_sheet.dart';
 import '../investments/investment_entry_sheets.dart';
 import '../people/people_entry_sheets.dart';
+import '../recurring/recurring_due_card.dart';
+import '../recurring/recurring_entry_form.dart';
+import '../recurring/recurring_rule_form.dart';
+import '../recurring/recurring_screen.dart';
 import '../settings/settings_sheet.dart';
 import '../sync/unsynced_changes_screen.dart';
 import '../transactions/transaction_entry_sheet.dart';
@@ -94,6 +101,17 @@ class _DashboardScreenState extends State<DashboardScreen>
   DateTime? _pinnedActivityMonth;
   DateTime? _pinnedMonth;
   AppUpdateInfo? _updateInfo;
+
+  // Recurring entries (scripts/010_recurring.sql). Dates being added or
+  // skipped right now; automatic dates already tried since the app opened,
+  // so one that fails isn't retried on every rebuild; what was added
+  // automatically, for the Due card's summary; and whether the user said
+  // to add a long backlog of automatic entries.
+  final Set<String> _recurringBusy = {};
+  final Set<String> _recurringTried = {};
+  List<String> _recurringAdded = const [];
+  bool _recurringBacklogApproved = false;
+  bool _recurringCatchingUp = false;
 
   DateTime _now() => widget.clock?.call() ?? DateTime.now();
 
@@ -497,10 +515,198 @@ class _DashboardScreenState extends State<DashboardScreen>
       accounts: snapshot.accountsForEditing(transaction),
       people: snapshot.people,
       dataSource: widget.dataSource,
+      onRepeat: snapshot.recurringAvailable
+          ? (formContext) => _repeatTransaction(formContext, transaction)
+          : null,
     );
 
     if (!mounted || saved != true) return;
     _refreshAfterMutation('Transaction updated');
+  }
+
+  /// Repeat this, from a saved entry's form: a recurring entry like it,
+  /// from its next date on. Returns what the form says once it's saved.
+  Future<String?> _repeatTransaction(
+    BuildContext formContext,
+    TransactionRecord transaction,
+  ) async {
+    DashboardSnapshot snapshot;
+    try {
+      snapshot = await _snapshotFuture;
+    } catch (_) {
+      return null;
+    }
+    if (!formContext.mounted) return null;
+    final rule = await showRecurringRuleForm(
+      context: formContext,
+      accounts: snapshot.activeAccountBalances,
+      dataSource: _recurringWriter,
+      template: recurringTemplateFrom(transaction, today: _now()),
+      clock: widget.clock,
+    );
+    if (rule == null) return null;
+    unawaited(_refresh());
+    final next = recurringNextDate(rule, from: rule.activeFrom);
+    final when = next == null
+        ? ''
+        : ' Next: ${recurringDateLabel(next, _now())}.';
+    return 'Repeats ${describeRecurringSchedule(rule).toLowerCase()}.$when '
+        'Manage it from Recurring in the account menu.';
+  }
+
+  RecurringDataSource get _recurringWriter => recurringWriterFor(_dataSource);
+
+  Future<void> _showRecurring(DashboardSnapshot snapshot) async {
+    final changed = await showRecurringScreen(
+      context: context,
+      snapshot: snapshot,
+      dataSource: _dataSource,
+      clock: widget.clock,
+    );
+    if (!mounted || !changed) return;
+    unawaited(_refresh());
+  }
+
+  Future<void> _showRecurringFromMenu() async {
+    DashboardSnapshot snapshot;
+    try {
+      snapshot = await _snapshotFuture;
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack('Your data is still loading. Try again in a moment.');
+      return;
+    }
+    if (!mounted) return;
+    await _showRecurring(snapshot);
+  }
+
+  /// Adds the automatic recurring entries that are due, unless too many are
+  /// waiting (the Due card asks first then). Waits for a current snapshot
+  /// when one is on its way, so entries another phone already added aren't
+  /// counted as new; adding one twice is impossible either way, since each
+  /// date's entry has a fixed id.
+  void _catchUpRecurring(DashboardSnapshot data, RecurringOverview overview) {
+    if (_recurringCatchingUp || !data.recurringAvailable) return;
+    if (overview.automatic.isEmpty) return;
+    final source = widget.dataSource;
+    if (source is CachedMoneyDataSource &&
+        source.hasStaleData &&
+        source.lastSyncError == null) {
+      return;
+    }
+    if (overview.hasBacklog && !_recurringBacklogApproved) return;
+    final due = [
+      for (final item in overview.automatic)
+        if (!_recurringTried.contains(item.key)) item,
+    ];
+    if (due.isEmpty) return;
+    _recurringCatchingUp = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _addAutomatic(due));
+  }
+
+  Future<void> _addAutomatic(List<RecurringDue> due) async {
+    final added = <String>[];
+    try {
+      for (final item in due) {
+        if (!mounted) return;
+        if (!_recurringTried.add(item.key)) continue;
+        try {
+          await _recurringWriter.addRecurringEntry(
+            RecurringEntry.of(item.rule, item.date, now: _now()),
+          );
+          added.add(recurringEntryLabel(item.rule, item.rule.amount));
+        } catch (error, stackTrace) {
+          // Tried again the next time the app opens.
+          AppLogger.error('Could not add a recurring entry', error, stackTrace);
+          break;
+        }
+      }
+    } finally {
+      _recurringCatchingUp = false;
+    }
+    if (!mounted || added.isEmpty) return;
+    setState(() => _recurringAdded = [..._recurringAdded, ...added]);
+    unawaited(_refresh());
+  }
+
+  Future<void> _changeRecurring(
+    RecurringDue item,
+    Future<void> Function() change,
+    String message,
+  ) async {
+    if (_recurringBusy.contains(item.key)) return;
+    setState(() => _recurringBusy.add(item.key));
+    try {
+      await change();
+      if (!mounted) return;
+      _refreshAfterMutation(message);
+    } catch (error) {
+      if (!mounted) return;
+      _showSnack('Could not save. ${friendlyErrorMessage(error)}');
+    } finally {
+      if (mounted) setState(() => _recurringBusy.remove(item.key));
+    }
+  }
+
+  Future<void> _addRecurring(RecurringDue item) {
+    return _changeRecurring(
+      item,
+      () => _recurringWriter.addRecurringEntry(
+        RecurringEntry.of(item.rule, item.date, now: _now()),
+      ),
+      'Added ${recurringEntryLabel(item.rule, item.rule.amount)}',
+    );
+  }
+
+  Future<void> _skipRecurring(RecurringDue item) {
+    return _changeRecurring(
+      item,
+      () => _recurringWriter.skipRecurringDate(
+        ruleId: item.rule.id,
+        date: item.date,
+      ),
+      'Skipped ${item.rule.title} for ${formatShortDate(item.date)}',
+    );
+  }
+
+  Future<void> _editRecurring(DashboardSnapshot data, RecurringDue item) async {
+    final entry = await showRecurringEntryForm(
+      context: context,
+      due: item,
+      accounts: data.activeAccountBalances,
+      dataSource: _recurringWriter,
+      clock: widget.clock,
+    );
+    if (!mounted || entry == null) return;
+    _refreshAfterMutation(
+      'Added ${recurringEntryLabel(item.rule, entry.amount)}',
+    );
+  }
+
+  /// Skips every automatic entry held back as too many to add unasked.
+  Future<void> _skipRecurringBacklog(List<RecurringDue> backlog) async {
+    final keys = [for (final item in backlog) item.key];
+    // Marked first, so they aren't added while the skips are saved.
+    _recurringTried.addAll(keys);
+    setState(() => _recurringBusy.addAll(keys));
+    var skipped = 0;
+    try {
+      for (final item in backlog) {
+        await _recurringWriter.skipRecurringDate(
+          ruleId: item.rule.id,
+          date: item.date,
+        );
+        skipped++;
+      }
+    } catch (error) {
+      if (mounted) {
+        _showSnack('Could not skip them all. ${friendlyErrorMessage(error)}');
+      }
+    } finally {
+      if (mounted) setState(() => _recurringBusy.removeAll(keys));
+    }
+    if (!mounted || skipped == 0) return;
+    _refreshAfterMutation('Skipped $skipped entries');
   }
 
   Future<void> _showBudgetSheet(DashboardSnapshot snapshot) async {
@@ -523,6 +729,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       ),
       transactions: snapshot.transactions,
       dataSource: widget.dataSource,
+      fixedCategories: {
+        for (final state in snapshot.recurringOverview(_now()).rules)
+          if (state.runs && state.rule.type == 'expense') ?state.rule.category,
+      },
     );
 
     if (!mounted || saved != true) return;
@@ -868,6 +1078,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           _refresh(forceRemote: true);
         },
         onAnalytics: _showAnalytics,
+        onRecurring: _showRecurringFromMenu,
         onSettings: _showSettings,
         onSignOut: _signOut,
       ),
@@ -893,6 +1104,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                   }
 
                   final data = snapshot.requireData;
+                  final recurring = data.recurringOverview(_now());
+                  _catchUpRecurring(data, recurring);
+                  final backlog =
+                      recurring.hasBacklog && !_recurringBacklogApproved
+                      ? recurring.automatic
+                      : const <RecurringDue>[];
                   return LayoutBuilder(
                     builder: (context, constraints) {
                       final contentWidth = constraints.maxWidth > 1120
@@ -962,6 +1179,33 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     icon: Icons.cloud_off_outlined,
                                     message:
                                         'Showing saved data. We will sync again when the connection returns.',
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (RecurringDueCard.hasContent(
+                                  reminders: recurring.reminders,
+                                  added: _recurringAdded,
+                                  backlog: backlog,
+                                )) ...[
+                                  RecurringDueCard(
+                                    reminders: recurring.reminders,
+                                    today: _dateOnly(_now()),
+                                    busyKeys: _recurringBusy,
+                                    onAdd: _addRecurring,
+                                    onEdit: (item) =>
+                                        _editRecurring(data, item),
+                                    onSkip: _skipRecurring,
+                                    onManage: () => _showRecurring(data),
+                                    added: _recurringAdded,
+                                    onDismissAdded: () => setState(
+                                      () => _recurringAdded = const [],
+                                    ),
+                                    backlog: backlog,
+                                    onAddBacklog: () => setState(
+                                      () => _recurringBacklogApproved = true,
+                                    ),
+                                    onSkipBacklog: () =>
+                                        _skipRecurringBacklog(backlog),
                                   ),
                                   const SizedBox(height: 12),
                                 ],
@@ -1438,6 +1682,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.compact,
     required this.onRefresh,
     required this.onAnalytics,
+    required this.onRecurring,
     required this.onSettings,
     required this.onSignOut,
   });
@@ -1446,6 +1691,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
   final bool compact;
   final VoidCallback onRefresh;
   final VoidCallback onAnalytics;
+  final VoidCallback onRecurring;
   final VoidCallback onSettings;
   final VoidCallback onSignOut;
 
@@ -1509,6 +1755,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
                   icon: const Icon(Icons.person_outline_rounded),
                   onSelected: (value) {
                     if (value == 'refresh') onRefresh();
+                    if (value == 'recurring') onRecurring();
                     if (value == 'settings') onSettings();
                     if (value == 'sign-out') onSignOut();
                   },
@@ -1535,6 +1782,17 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
                           ],
                         ),
                       ),
+                    const PopupMenuItem(
+                      key: ValueKey('menu-recurring'),
+                      value: 'recurring',
+                      child: Row(
+                        children: [
+                          Icon(Icons.event_repeat),
+                          SizedBox(width: 10),
+                          Text('Recurring'),
+                        ],
+                      ),
+                    ),
                     const PopupMenuItem(
                       value: 'settings',
                       child: Row(

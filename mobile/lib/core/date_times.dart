@@ -16,6 +16,41 @@ DateTime? parseNullableLocalDateTime(Object? value) {
   return parsed.isUtc ? parsed.toLocal() : parsed;
 }
 
+/// [value]'s calendar day in local time, at midnight.
+DateTime dateOnly(DateTime value) {
+  final local = value.isUtc ? value.toLocal() : value;
+  return DateTime(local.year, local.month, local.day);
+}
+
+/// A calendar day as Postgres `date` columns take it ("2026-12-05"). Only
+/// the local year, month and day count; there's no time or time zone to
+/// shift it, so a day never moves when it's read back on another phone.
+String toSupabaseDate(DateTime value) {
+  final day = dateOnly(value);
+  final year = day.year.toString().padLeft(4, '0');
+  final month = day.month.toString().padLeft(2, '0');
+  final date = day.day.toString().padLeft(2, '0');
+  return '$year-$month-$date';
+}
+
+/// Reads a `date` column ("2026-12-05") as that local calendar day. A full
+/// timestamp is read as its local day. Null when missing or unreadable.
+DateTime? parseSupabaseDate(Object? value) {
+  if (value == null) return null;
+  if (value is DateTime) return dateOnly(value);
+  final text = value.toString().trim();
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
+  if (match != null) {
+    return DateTime(
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+    );
+  }
+  final parsed = parseNullableLocalDateTime(text);
+  return parsed == null ? null : dateOnly(parsed);
+}
+
 /// The earliest date the app offers when picking a transaction date or
 /// browsing history. It used to be 2020, which hid older history.
 final earliestPickableDate = DateTime(2000);
