@@ -354,10 +354,10 @@ void main() {
       expect(plan.adding(BackupTable.investments), 1);
       expect(plan.adding(BackupTable.transactions), 2);
       expect(plan.saved(BackupTable.transactions), 3);
-      expect(
-        plan.toAdd[BackupTable.transactions]!.map((row) => row['id']),
-        [_id(33), _id(34)],
-      );
+      expect(plan.toAdd[BackupTable.transactions]!.map((row) => row['id']), [
+        _id(33),
+        _id(34),
+      ]);
       expect(plan.adding(BackupTable.budgets), 0);
     });
 
@@ -525,67 +525,76 @@ void main() {
       ]);
     });
 
-    test('balances come back exactly, and a second restore adds nothing', () async {
-      final server = _MemoryServer();
-      final backup = parseBackup(_backupOf(_snapshot));
-      final progress = <RestoreProgress>[];
+    test(
+      'balances come back exactly, and a second restore adds nothing',
+      () async {
+        final server = _MemoryServer();
+        final backup = parseBackup(_backupOf(_snapshot));
+        final progress = <RestoreProgress>[];
 
-      final added = await runRestore(
-        planRestore(backup, server.snapshot, userId: 'user-1'),
-        server,
-        onProgress: progress.add,
-        rowsPerRequest: 4,
-      );
+        final added = await runRestore(
+          planRestore(backup, server.snapshot, userId: 'user-1'),
+          server,
+          onProgress: progress.add,
+          rowsPerRequest: 4,
+        );
 
-      expect(added.total, 10);
-      expect(added.summary, '2 accounts, 1 person, 1 investment, '
-          '5 transactions, 1 budget');
-      expect(progress.map((item) => item.done), [0, 4, 8, 10]);
-      expect(progress.last.fraction, 1);
+        expect(added.total, 10);
+        expect(
+          added.summary,
+          '2 accounts, 1 person, 1 investment, '
+          '5 transactions, 1 budget',
+        );
+        expect(progress.map((item) => item.done), [0, 4, 8, 10]);
+        expect(progress.last.fraction, 1);
 
-      Map<String, double> balances(DashboardSnapshot snapshot) => {
-        for (final item in snapshot.accountBalances)
-          item.account.id: item.balance,
-      };
-      expect(balances(server.snapshot), balances(_snapshot));
-      expect(
-        toSupabaseTimestamp(server.snapshot.accounts[1].archivedAt!),
-        toSupabaseTimestamp(_snapshot.accounts[1].archivedAt!),
-      );
+        Map<String, double> balances(DashboardSnapshot snapshot) => {
+          for (final item in snapshot.accountBalances)
+            item.account.id: item.balance,
+        };
+        expect(balances(server.snapshot), balances(_snapshot));
+        expect(
+          toSupabaseTimestamp(server.snapshot.accounts[1].archivedAt!),
+          toSupabaseTimestamp(_snapshot.accounts[1].archivedAt!),
+        );
 
-      final again = planRestore(
-        backup,
-        server.snapshot,
-        userId: 'user-1',
-        phonePreferences: backup.preferences,
-      );
-      expect(again.nothingToAdd, isTrue);
-      expect(again.saved(BackupTable.transactions), 5);
-    });
+        final again = planRestore(
+          backup,
+          server.snapshot,
+          userId: 'user-1',
+          phonePreferences: backup.preferences,
+        );
+        expect(again.nothingToAdd, isTrue);
+        expect(again.saved(BackupTable.transactions), 5);
+      },
+    );
 
-    test('a restore that stops partway is finished by running it again', () async {
-      final server = _MemoryServer()..failOnRequest = 2;
-      final backup = parseBackup(_backupOf(_snapshot));
+    test(
+      'a restore that stops partway is finished by running it again',
+      () async {
+        final server = _MemoryServer()..failOnRequest = 2;
+        final backup = parseBackup(_backupOf(_snapshot));
 
-      final stopped = await runRestore(
-        planRestore(backup, server.snapshot, userId: 'user-1'),
-        server,
-        rowsPerRequest: 4,
-      ).then<Object?>((_) => null, onError: (Object error) => error);
+        final stopped = await runRestore(
+          planRestore(backup, server.snapshot, userId: 'user-1'),
+          server,
+          rowsPerRequest: 4,
+        ).then<Object?>((_) => null, onError: (Object error) => error);
 
-      expect(stopped, isA<RestoreStoppedException>());
-      final partial = (stopped as RestoreStoppedException).added;
-      expect(partial.total, 4);
-      expect(server.snapshot.transactions, isEmpty);
+        expect(stopped, isA<RestoreStoppedException>());
+        final partial = (stopped as RestoreStoppedException).added;
+        expect(partial.total, 4);
+        expect(server.snapshot.transactions, isEmpty);
 
-      server.failOnRequest = null;
-      final rest = planRestore(backup, server.snapshot, userId: 'user-1');
-      expect(rest.rowsToAdd, 6);
-      final added = await runRestore(rest, server, rowsPerRequest: 4);
-      expect(added.total, 6);
-      expect(server.snapshot.transactions, hasLength(5));
-      expect(server.snapshot.totalBalance, _snapshot.totalBalance);
-    });
+        server.failOnRequest = null;
+        final rest = planRestore(backup, server.snapshot, userId: 'user-1');
+        expect(rest.rowsToAdd, 6);
+        final added = await runRestore(rest, server, rowsPerRequest: 4);
+        expect(added.total, 6);
+        expect(server.snapshot.transactions, hasLength(5));
+        expect(server.snapshot.totalBalance, _snapshot.totalBalance);
+      },
+    );
 
     test("server counts are read from restore_backup's answer", () {
       final counts = RestoreCounts.fromServer({

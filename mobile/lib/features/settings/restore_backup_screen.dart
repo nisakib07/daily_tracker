@@ -217,10 +217,7 @@ class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
         message: _error ?? 'Something went wrong.',
         onRetry: _check,
       ),
-      _Stage.preview => _Preview(
-        plan: plan!,
-        fileName: widget.fileName,
-      ),
+      _Stage.preview => _Preview(plan: plan!, fileName: widget.fileName),
       _Stage.restoring => _Progress(progress: _progress, plan: plan!),
       _Stage.finished => _Finished(
         added: _added,

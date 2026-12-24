@@ -55,17 +55,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: TEMP lock file
-        if: always()
-        run: |
-          gzip -9 < pubspec.lock | base64 -w0 > /tmp/lock.b64
-          split -b 3800 -d -a 2 /tmp/lock.b64 /tmp/lockpart
-          i=0
-          for f in /tmp/lockpart*; do
-            echo "::notice title=lock$i::$(cat "$f")"
-            i=$((i+1))
-          done
-
       - name: Format check
         # Shows what the formatter would change, not only which files.
         run: dart format . && git diff --exit-code -- '*.dart'

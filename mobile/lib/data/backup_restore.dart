@@ -87,15 +87,16 @@ String formatCount(int value) => _countFormat.format(value);
 class BackupContents {
   BackupContents({
     required this.exportedAt,
-    required Map<BackupTable, List<Map<String, dynamic>>> rows,
+    required this.rows,
     this.ownerIds = const {},
     this.preferences = const {},
-  }) : _rows = rows;
+  });
 
   /// When the backup was made (local time), if the file says.
   final DateTime? exportedAt;
 
-  final Map<BackupTable, List<Map<String, dynamic>>> _rows;
+  /// Each table's rows, by table.
+  final Map<BackupTable, List<Map<String, dynamic>>> rows;
 
   /// The user_id values the file's rows carry: whose account it came from.
   final Set<String> ownerIds;
@@ -106,12 +107,10 @@ class BackupContents {
   final Map<String, dynamic> preferences;
 
   List<Map<String, dynamic>> operator [](BackupTable table) =>
-      _rows[table] ?? const [];
+      rows[table] ?? const [];
 
-  int get rowCount => BackupTable.values.fold(
-    0,
-    (total, table) => total + this[table].length,
-  );
+  int get rowCount =>
+      BackupTable.values.fold(0, (total, table) => total + this[table].length);
 }
 
 /// Reads [text] as a backup. Throws [BackupFormatException] with a message
@@ -328,9 +327,7 @@ class _RowReader {
 
   num _amount({required bool allowZero}) {
     final value = _row['amount'];
-    final amount = value is num
-        ? value
-        : num.tryParse(value?.toString() ?? '');
+    final amount = value is num ? value : num.tryParse(value?.toString() ?? '');
     if (amount == null ||
         !amount.isFinite ||
         amount < 0 ||
@@ -374,12 +371,10 @@ Map<String, dynamic> _preferencesIn(Map<dynamic, dynamic> data) {
   final hidden = data['hiddenCategories'];
   final shortcuts = data['quickAddShortcuts'];
   return {
-    if (strings(custom, 'income') case final list?) 'income_categories': list,
-    if (strings(custom, 'expense') case final list?) 'expense_categories': list,
-    if (strings(hidden, 'income') case final list?)
-      'hidden_income_categories': list,
-    if (strings(hidden, 'expense') case final list?)
-      'hidden_expense_categories': list,
+    'income_categories': ?strings(custom, 'income'),
+    'expense_categories': ?strings(custom, 'expense'),
+    'hidden_income_categories': ?strings(hidden, 'income'),
+    'hidden_expense_categories': ?strings(hidden, 'expense'),
     if (shortcuts is List)
       'quick_add_shortcuts': [
         for (final item in shortcuts)
@@ -681,8 +676,7 @@ class RestoreCounts {
 
   RestoreCounts operator +(RestoreCounts other) => RestoreCounts(
     added: {
-      for (final table in BackupTable.values)
-        table: this[table] + other[table],
+      for (final table in BackupTable.values) table: this[table] + other[table],
     },
     transactionsLeftOut: transactionsLeftOut + other.transactionsLeftOut,
   );

@@ -117,7 +117,11 @@ void main() {
       _expectCount('people', '1 new', '1 in the backup · 0 already here');
       _expectCount('transactions', '2 new', '3 in the backup · 1 already here');
       _expectCount('budgets', '1 new', '1 in the backup · 0 already here');
-      _expectCount('investments', 'Nothing new', '0 in the backup · 0 already here');
+      _expectCount(
+        'investments',
+        'Nothing new',
+        '0 in the backup · 0 already here',
+      );
       expect(find.text('1 category to add'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
@@ -202,10 +206,7 @@ void main() {
       await _tapRestoreFromBackup(tester);
 
       expect(find.text("Can't restore this file"), findsOneWidget);
-      expect(
-        find.text(BackupFormatException.notABackup),
-        findsOneWidget,
-      );
+      expect(find.text(BackupFormatException.notABackup), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
@@ -228,7 +229,11 @@ void main() {
         find.byKey(const ValueKey('restore-nothing-to-add')),
         findsOneWidget,
       );
-      _expectCount('transactions', 'Nothing new', '3 in the backup · 3 already here');
+      _expectCount(
+        'transactions',
+        'Nothing new',
+        '3 in the backup · 3 already here',
+      );
       expect(find.textContaining('Restore 0'), findsNothing);
       expect(tester.takeException(), isNull);
 
@@ -249,13 +254,19 @@ void main() {
       await _tapRestoreFromBackup(tester);
 
       expect(find.text("You're offline"), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Restore 5 items'), findsNothing);
+      expect(
+        find.widgetWithText(FilledButton, 'Restore 5 items'),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
 
       setup.remote.offline = false;
       await tester.tap(find.text('Try Again'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(FilledButton, 'Restore 5 items'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'Restore 5 items'),
+        findsOneWidget,
+      );
       await setup.cache.close();
     });
 
@@ -365,7 +376,10 @@ Future<void> _tapRestoreFromBackup(WidgetTester tester) async {
 
 /// The server, in memory: restoring adds rows whose id isn't taken.
 class _FakeRemote
-    implements MoneyDataSource, IdempotentMoneyMutationExecutor, BackupRestorer {
+    implements
+        MoneyDataSource,
+        IdempotentMoneyMutationExecutor,
+        BackupRestorer {
   _FakeRemote(this.saved);
 
   DashboardSnapshot saved;
@@ -439,8 +453,7 @@ class _FakeRemote
     );
     return RestoreCounts(
       added: {
-        BackupTable.accounts:
-            saved.accounts.length - before.accounts.length,
+        BackupTable.accounts: saved.accounts.length - before.accounts.length,
         BackupTable.people: saved.people.length - before.people.length,
         BackupTable.investments:
             saved.investments.length - before.investments.length,
