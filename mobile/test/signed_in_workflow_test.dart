@@ -339,6 +339,7 @@ class _RecordingMoneyDataSource implements MoneyDataSource {
   double? lastAmount;
   String? lastId;
   String? lastName;
+  String? lastStatus;
   Map<String, double?>? lastBudgets;
 
   @override
@@ -531,6 +532,19 @@ class _RecordingMoneyDataSource implements MoneyDataSource {
   Future<void> deleteInvestment(String investmentId) async {
     calls.add('delete-investment');
     lastId = investmentId;
+  }
+
+  @override
+  Future<void> updateInvestment({
+    required String investmentId,
+    String? name,
+    String? description,
+    String? status,
+  }) async {
+    calls.add('update-investment');
+    lastId = investmentId;
+    lastName = name;
+    lastStatus = status;
   }
 
   @override

@@ -11,12 +11,14 @@ import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_form_page.dart';
+import '../../shared/widgets/app_state_widgets.dart';
 
 Future<bool?> showBudgetEntrySheet({
   required BuildContext context,
   required DateTime month,
   required List<String> categories,
   required Map<String, double> existingBudgets,
+  Map<String, double> previousMonthBudgets = const {},
   required List<TransactionRecord> transactions,
   MoneyDataSource? dataSource,
 }) {
@@ -27,6 +29,7 @@ Future<bool?> showBudgetEntrySheet({
         month: month,
         categories: categories,
         existingBudgets: existingBudgets,
+        previousMonthBudgets: previousMonthBudgets,
         transactions: transactions,
         dataSource: dataSource,
       ),
@@ -40,6 +43,7 @@ class BudgetEntrySheet extends StatefulWidget {
     required this.month,
     required this.categories,
     required this.existingBudgets,
+    this.previousMonthBudgets = const {},
     required this.transactions,
     this.dataSource,
   });
@@ -47,6 +51,9 @@ class BudgetEntrySheet extends StatefulWidget {
   final DateTime month;
   final List<String> categories;
   final Map<String, double> existingBudgets;
+
+  /// The budgets of the month before, offered by Copy last month.
+  final Map<String, double> previousMonthBudgets;
   final List<TransactionRecord> transactions;
   final MoneyDataSource? dataSource;
 
@@ -61,6 +68,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
   bool _isSaving = false;
   bool _isSuggesting = false;
   String? _error;
+
+  /// Shown after Copy last month, in the form rather than a snack bar,
+  /// which would cover the Save button.
+  String? _copiedMessage;
   String? _categoryError;
 
   @override
@@ -169,6 +180,30 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(summary)));
+  }
+
+  /// Fills every category with last month's budget (and empties the ones
+  /// last month didn't have), ready to adjust and save.
+  void _copyLastMonth() {
+    final previous = widget.previousMonthBudgets;
+    if (previous.isEmpty) return;
+    setState(() {
+      for (final entry in previous.entries) {
+        _controllers.putIfAbsent(entry.key, () {
+          _categories = [..._categories, entry.key]
+            ..sort((a, b) => a.compareTo(b));
+          return TextEditingController();
+        });
+      }
+      for (final entry in _controllers.entries) {
+        entry.value.text = _initialText(previous[entry.key]);
+      }
+      _error = null;
+      final count = previous.length;
+      _copiedMessage =
+          'Filled in $count budget${count == 1 ? '' : 's'} from last month. '
+          'Save to keep them.';
+    });
   }
 
   double get _plannedTotal {
@@ -307,6 +342,16 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
                 )
               : const Icon(Icons.lightbulb_outline, color: AppTheme.neonAmber),
         ),
+        if (widget.previousMonthBudgets.isNotEmpty)
+          IconButton(
+            key: const ValueKey('budget-copy-last-month'),
+            tooltip: 'Copy last month',
+            onPressed: (_isSaving || _isSuggesting) ? null : _copyLastMonth,
+            icon: const Icon(
+              Icons.content_copy_outlined,
+              color: AppTheme.neonCyan,
+            ),
+          ),
         if (widget.existingBudgets.isNotEmpty)
           IconButton(
             key: const ValueKey('budget-clear-month'),
@@ -332,6 +377,15 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
                     icon: Icons.account_balance_wallet_outlined,
                     color: AppTheme.neonCyan,
                   ),
+                  if (_copiedMessage case final message?) ...[
+                    const SizedBox(height: 12),
+                    AppInlineNotice(
+                      key: const ValueKey('budget-copied-notice'),
+                      icon: Icons.content_copy_outlined,
+                      message: message,
+                      color: AppTheme.neonCyan,
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   _BudgetPlanSummary(
                     total: _plannedTotal,

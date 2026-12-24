@@ -6,23 +6,28 @@ import '../../core/amount_input.dart';
 import '../../core/date_times.dart';
 import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
+import '../../core/person_labels.dart';
 import '../../data/loan_position.dart';
 import '../../data/money_repository.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
+import '../../shared/theme/transaction_colors.dart';
 import '../../shared/widgets/app_form_page.dart';
 import '../../shared/widgets/app_state_widgets.dart';
+import '../../shared/widgets/overspend_notice.dart';
 
 enum LoanAction { borrow, lend, repay, receive }
 
 Future<bool?> showPersonEntrySheet(
   BuildContext context, {
   MoneyDataSource? dataSource,
+  List<Person> people = const [],
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (context) => PersonEntrySheet(dataSource: dataSource),
+      builder: (context) =>
+          PersonEntrySheet(dataSource: dataSource, people: people),
     ),
   );
 }
@@ -31,12 +36,16 @@ Future<bool?> showPersonEditSheet({
   required BuildContext context,
   required Person person,
   MoneyDataSource? dataSource,
+  List<Person> people = const [],
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (context) =>
-          PersonEditSheet(person: person, dataSource: dataSource),
+      builder: (context) => PersonEditSheet(
+        person: person,
+        dataSource: dataSource,
+        people: people,
+      ),
     ),
   );
 }
@@ -80,9 +89,12 @@ Future<bool?> showLoanEntrySheet({
 }
 
 class PersonEntrySheet extends StatefulWidget {
-  const PersonEntrySheet({super.key, this.dataSource});
+  const PersonEntrySheet({super.key, this.dataSource, this.people = const []});
 
   final MoneyDataSource? dataSource;
+
+  /// Everyone already in the ledger, to point out a name that's taken.
+  final List<Person> people;
 
   @override
   State<PersonEntrySheet> createState() => _PersonEntrySheetState();
@@ -180,6 +192,10 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
                         return null;
                       },
                     ),
+                    _DuplicateNameNotice(
+                      controller: _nameController,
+                      people: widget.people,
+                    ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _phoneController,
@@ -229,10 +245,18 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
 }
 
 class PersonEditSheet extends StatefulWidget {
-  const PersonEditSheet({super.key, required this.person, this.dataSource});
+  const PersonEditSheet({
+    super.key,
+    required this.person,
+    this.dataSource,
+    this.people = const [],
+  });
 
   final Person person;
   final MoneyDataSource? dataSource;
+
+  /// Everyone in the ledger, to point out a name that's taken.
+  final List<Person> people;
 
   @override
   State<PersonEditSheet> createState() => _PersonEditSheetState();
@@ -339,6 +363,11 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
                         }
                         return null;
                       },
+                    ),
+                    _DuplicateNameNotice(
+                      controller: _nameController,
+                      people: widget.people,
+                      exceptId: widget.person.id,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -602,6 +631,7 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final labels = personLabels(widget.people);
     return AppFormPage(
       title: _title,
       accent: _color,
@@ -683,6 +713,14 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
                       validator: (value) =>
                           value == null ? 'Select an account' : null,
                     ),
+                    if (_type == 'lend' || _type == 'repay')
+                      OverspendNotice(
+                        controller: _amountController,
+                        account: accountBalanceById(
+                          widget.accounts,
+                          _accountId,
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: _personId,
@@ -696,7 +734,7 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
                         return DropdownMenuItem(
                           value: person.id,
                           child: Text(
-                            person.name,
+                            labels[person.id] ?? person.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -974,8 +1012,10 @@ class _PersonHistoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final positive = transaction.type == 'lend' || transaction.type == 'repay';
-    final color = positive ? AppTheme.neonEmerald : AppTheme.neonAmber;
+    // Same sign and colour as the transaction has in Activity: lending and
+    // repaying take money out (-, rose), borrowing and getting paid back
+    // bring it in (+, emerald).
+    final color = transactionColor(transaction);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1021,7 +1061,8 @@ class _PersonHistoryTile extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Text(
-            '${positive ? '+' : '-'}${formatMoney(transaction.amount)}',
+            transactionAmountText(transaction),
+            key: ValueKey('person-history-amount-${transaction.id}'),
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
               color: color,
               fontWeight: FontWeight.w900,
@@ -1078,4 +1119,42 @@ IconData _loanIcon(String type) {
     'receive' => Icons.call_received,
     _ => Icons.receipt_long_outlined,
   };
+}
+
+/// Points out that someone else already has the typed name. Saving is
+/// still allowed (two friends can share a name); a phone number or note is
+/// what then tells them apart in lists.
+class _DuplicateNameNotice extends StatelessWidget {
+  const _DuplicateNameNotice({
+    required this.controller,
+    required this.people,
+    this.exceptId,
+  });
+
+  final TextEditingController controller;
+  final List<Person> people;
+  final String? exceptId;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        if (!personNameTaken(people, value.text, exceptId: exceptId)) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: AppInlineNotice(
+            key: const ValueKey('person-duplicate-name'),
+            icon: Icons.people_outline,
+            message:
+                'You already have someone called ${value.text.trim()}. Add a '
+                'phone number or note so you can tell them apart.',
+            color: AppTheme.neonAmber,
+          ),
+        );
+      },
+    );
+  }
 }

@@ -305,6 +305,14 @@ MutationDescription describeQueuedMutation(
         if (payload['close_investment'] == true) 'closes it',
       ]),
     ),
+    'update_investment' => MutationDescription(
+      switch (payload['status']) {
+        'active' when !payload.containsKey('name') => 'Reopen investment',
+        'closed' when !payload.containsKey('name') => 'Close investment',
+        _ => 'Edit investment',
+      },
+      payload.containsKey('name') ? text('name') : investment('investment_id'),
+    ),
     'update_transaction' => MutationDescription(
       'Edit transaction ${money('amount')}',
       join([text('category')]),

@@ -238,6 +238,24 @@ DashboardSnapshot applyPendingMutations(
             );
           });
         }
+      case 'update_investment':
+        // Only the values listed change, as on the server.
+        final investmentId = text('investment_id');
+        _replaceWhere(investments, (item) => item.id == investmentId, (item) {
+          return Investment(
+            id: item.id,
+            name: payload.containsKey('name')
+                ? text('name') ?? item.name
+                : item.name,
+            description: payload.containsKey('description')
+                ? text('description')
+                : item.description,
+            status: payload.containsKey('status')
+                ? text('status') ?? item.status
+                : item.status,
+            createdAt: item.createdAt,
+          );
+        });
       case 'update_transaction':
         final index = transactions.indexWhere(
           (item) => item.id == text('transaction_id'),

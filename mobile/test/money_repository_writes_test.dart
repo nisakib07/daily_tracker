@@ -214,6 +214,59 @@ void main() {
       expect(call['p_payload'], {'account_id': 'a1', 'archived': true});
     });
   });
+
+  group('investment updates', () {
+    test('with migration 007, reopening is one call', () async {
+      useServer(_FakeSupabase());
+
+      await repository.updateInvestment(investmentId: 'gold', status: 'active');
+
+      final call = server.rpcCalls.single;
+      expect(call['p_kind'], 'update_investment');
+      expect(call['p_payload'], {'investment_id': 'gold', 'status': 'active'});
+      expect(server.writes, isEmpty);
+    });
+
+    test('without migration 007, only the listed values change', () async {
+      useServer(_FakeSupabase(rpcError: _unsupportedKind));
+      server.investments.add({
+        'id': 'gold',
+        'user_id': 'me',
+        'name': 'Gold',
+        'description': 'Coins',
+        'status': 'closed',
+      });
+
+      await repository.updateInvestment(investmentId: 'gold', status: 'active');
+      await repository.updateInvestment(
+        investmentId: 'gold',
+        name: ' Gold coins ',
+        description: '',
+      );
+
+      expect(server.investments.single, {
+        'id': 'gold',
+        'user_id': 'me',
+        'name': 'Gold coins',
+        'description': null,
+        'status': 'active',
+      });
+      // The server said it doesn't know update_investment; it isn't asked
+      // again.
+      expect(server.rpcCalls, hasLength(1));
+    });
+
+    test('without migration 007, a missing investment is reported', () async {
+      useServer(_FakeSupabase(rpcError: _unsupportedKind));
+
+      await expectLater(
+        repository.updateInvestment(investmentId: 'gone', status: 'active'),
+        throwsA(
+          isA<PostgrestException>().having((e) => e.code, 'code', 'P0002'),
+        ),
+      );
+    });
+  });
 }
 
 Future<void> _rename(MoneyRepository repository) {
@@ -280,6 +333,7 @@ class _FakeSupabase {
   final budgets = <Map<String, dynamic>>[];
   final transactions = <Map<String, dynamic>>[];
   final accounts = <Map<String, dynamic>>[];
+  final investments = <Map<String, dynamic>>[];
   final rpcCalls = <Map<String, dynamic>>[];
 
   /// The writes made to the tables, as "PATCH budgets".
@@ -309,6 +363,7 @@ class _FakeSupabase {
     final rows = switch (path.last) {
       'budgets' => budgets,
       'accounts' => accounts,
+      'investments' => investments,
       _ => transactions,
     };
     final filters = <String, String>{};

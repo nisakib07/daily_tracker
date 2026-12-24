@@ -9,8 +9,10 @@ import '../../core/formatters.dart';
 import '../../data/money_repository.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
+import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_form_page.dart';
 import '../../shared/widgets/app_state_widgets.dart';
+import '../../shared/widgets/overspend_notice.dart';
 
 Future<bool?> showInvestmentEntrySheet({
   required BuildContext context,
@@ -213,6 +215,10 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
                 accent: AppTheme.neonCyan,
                 onChanged: (value) => setState(() => _accountId = value),
               ),
+            OverspendNotice(
+              controller: _amountController,
+              account: accountBalanceById(widget.accounts, _accountId),
+            ),
             const SizedBox(height: 12),
             _InvestmentDateButton(
               date: _selectedDate,
@@ -360,6 +366,10 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
                 accent: AppTheme.neonCyan,
                 onChanged: (value) => setState(() => _accountId = value),
               ),
+            OverspendNotice(
+              controller: _amountController,
+              account: accountBalanceById(widget.accounts, _accountId),
+            ),
             const SizedBox(height: 12),
             _InvestmentDateButton(
               date: _selectedDate,
@@ -377,6 +387,163 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
                 prefixIcon: Icon(Icons.notes),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool?> showInvestmentEditSheet({
+  required BuildContext context,
+  required Investment investment,
+  MoneyDataSource? dataSource,
+}) {
+  return Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (context) =>
+          InvestmentEditSheet(investment: investment, dataSource: dataSource),
+    ),
+  );
+}
+
+/// Renames an investment or changes its description, open or closed.
+class InvestmentEditSheet extends StatefulWidget {
+  const InvestmentEditSheet({
+    super.key,
+    required this.investment,
+    this.dataSource,
+  });
+
+  final Investment investment;
+  final MoneyDataSource? dataSource;
+
+  @override
+  State<InvestmentEditSheet> createState() => _InvestmentEditSheetState();
+}
+
+class _InvestmentEditSheetState extends State<InvestmentEditSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _descriptionController;
+  bool _isSaving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.investment.name);
+    _descriptionController = TextEditingController(
+      text: widget.investment.description ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  bool _hasUnsavedChanges() {
+    return _nameController.text.trim() != widget.investment.name.trim() ||
+        _descriptionController.text.trim() !=
+            (widget.investment.description ?? '').trim();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (!_hasUnsavedChanges()) {
+      Navigator.of(context).pop(false);
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+
+    try {
+      await (widget.dataSource ?? MoneyRepository(Supabase.instance.client))
+          .updateInvestment(
+            investmentId: widget.investment.id,
+            name: _nameController.text,
+            description: _descriptionController.text,
+          );
+
+      if (mounted) Navigator.of(context).pop(true);
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error =
+            'Could not save the investment. ${friendlyErrorMessage(error)}',
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final closed = widget.investment.status != 'active';
+    return AppFormPage(
+      title: 'Edit Investment',
+      accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
+      child: Form(
+        key: _formKey,
+        child: _InvestmentSheetBody(
+          title: 'Edit Investment',
+          subtitle: closed ? 'Closed investment' : 'Active investment',
+          icon: Icons.edit_outlined,
+          accent: AppTheme.neonCyan,
+          actionLabel: 'Save Changes',
+          isSaving: _isSaving,
+          canSave: true,
+          error: _error,
+          onCancel: () => Navigator.of(context).maybePop(false),
+          onSave: _save,
+          children: [
+            TextFormField(
+              key: const ValueKey('investment-edit-name'),
+              controller: _nameController,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Investment name',
+                prefixIcon: Icon(Icons.work_outline),
+              ),
+              validator: (value) {
+                if ((value ?? '').trim().isEmpty) return 'Enter a name';
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('investment-edit-description'),
+              controller: _descriptionController,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                hintText: 'Optional',
+                prefixIcon: Icon(Icons.subject_outlined),
+              ),
+            ),
+            if (closed) ...[
+              const SizedBox(height: 12),
+              const _InvestmentNotice(
+                icon: Icons.lock_outline,
+                message:
+                    'This investment is closed. To add money or record '
+                    'returns again, choose Reopen from its menu.',
+                color: AppTheme.neonCyan,
+              ),
+            ],
           ],
         ),
       ),
@@ -441,8 +608,30 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
         _closeInvestment;
   }
 
+  String get _investmentName {
+    for (final investment in widget.investments) {
+      if (investment.id == _investmentId) return investment.name;
+    }
+    return 'this investment';
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_closeInvestment) {
+      final name = _investmentName;
+      final close = await showAppConfirmation(
+        context: context,
+        title: 'Close $name?',
+        message:
+            'Recording this return also closes $name. Its profit or loss '
+            'becomes final and it moves to your closed investments. You can '
+            'reopen it later from its menu on the Investments tab.',
+        confirmLabel: 'Record and close',
+        icon: Icons.lock_outline,
+        color: AppTheme.neonEmerald,
+      );
+      if (!close || !mounted) return;
+    }
 
     setState(() {
       _isSaving = true;
@@ -825,18 +1014,19 @@ class _NoInvestmentsNotice extends StatelessWidget {
 }
 
 class _InvestmentNotice extends StatelessWidget {
-  const _InvestmentNotice({required this.icon, required this.message});
+  const _InvestmentNotice({
+    required this.icon,
+    required this.message,
+    this.color = AppTheme.neonRose,
+  });
 
   final IconData icon;
   final String message;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return AppInlineNotice(
-      icon: icon,
-      message: message,
-      color: AppTheme.neonRose,
-    );
+    return AppInlineNotice(icon: icon, message: message, color: color);
   }
 }
 

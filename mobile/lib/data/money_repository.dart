@@ -219,6 +219,35 @@ class DashboardSnapshot {
     return accountBalances.fold(0, (total, item) => total + item.balance);
   }
 
+  /// The closed investment that [transaction] closed, when it's the latest
+  /// return of a closed investment (which return closed it isn't stored,
+  /// and closing comes with the last one). Otherwise null.
+  Investment? investmentClosedBy(TransactionRecord transaction) {
+    final investmentId = transaction.investmentId;
+    if (transaction.type != 'invest_return' || investmentId == null) {
+      return null;
+    }
+    Investment? investment;
+    for (final item in investments) {
+      if (item.id == investmentId) investment = item;
+    }
+    if (investment == null || investment.status != 'closed') return null;
+
+    TransactionRecord? latest;
+    for (final item in transactions) {
+      if (item.investmentId != investmentId || item.type != 'invest_return') {
+        continue;
+      }
+      if (latest == null ||
+          item.occurredAt.isAfter(latest.occurredAt) ||
+          (item.occurredAt == latest.occurredAt &&
+              item.createdAt.isAfter(latest.createdAt))) {
+        latest = item;
+      }
+    }
+    return latest?.id == transaction.id ? investment : null;
+  }
+
   // This month's totals are always worked out here, in the phone's time
   // zone, rather than taken from serverSummary: the summary RPC splits
   // months at UTC midnight (06:00 in Bangladesh), so transactions from the
@@ -393,6 +422,16 @@ abstract interface class MoneyDataSource {
     required DateTime occurredAt,
     required bool closeInvestment,
     String? note,
+  });
+
+  /// Renames an investment, changes its description (empty clears it), or
+  /// reopens or closes it ([status] 'active' or 'closed'). Only the values
+  /// given change, so reopening doesn't overwrite a rename made elsewhere.
+  Future<void> updateInvestment({
+    required String investmentId,
+    String? name,
+    String? description,
+    String? status,
   });
 
   Future<void> updateTransaction({
@@ -1013,6 +1052,79 @@ class MoneyRepository
         .eq('user_id', userId);
   }
 
+  /// Sent as one update_investment mutation (migration 007). Without it, the
+  /// investments table is written directly ([_updateInvestmentDirectly]);
+  /// setting values rather than adding to them, so a retry is harmless.
+  @override
+  Future<void> updateInvestment({
+    required String investmentId,
+    String? name,
+    String? description,
+    String? status,
+  }) async {
+    if (_currentUserId() == null) {
+      throw const AuthException('You must be signed in to change investments.');
+    }
+    final mutation = QueuedMoneyMutation(
+      id: const Uuid().v4(),
+      kind: 'update_investment',
+      payload: investmentUpdatePayload(
+        investmentId: investmentId,
+        name: name,
+        description: description,
+        status: status,
+      ),
+      createdAt: DateTime.now(),
+    );
+    await executeMutation(mutation);
+  }
+
+  /// update_investment without migration 007.
+  Future<void> _updateInvestmentDirectly(Map<String, dynamic> payload) async {
+    final userId = _currentUserId();
+    if (userId == null) {
+      throw const AuthException('You must be signed in to change investments.');
+    }
+    final update = <String, Object?>{};
+    if (payload.containsKey('name')) {
+      final name = payload['name']?.toString().trim() ?? '';
+      if (name.isEmpty) {
+        throw const PostgrestException(
+          message: 'An investment needs a name',
+          code: '22000',
+        );
+      }
+      update['name'] = name;
+    }
+    if (payload.containsKey('description')) {
+      update['description'] = _blankToNull(payload['description']?.toString());
+    }
+    if (payload.containsKey('status')) {
+      final status = payload['status']?.toString();
+      if (status != 'active' && status != 'closed') {
+        throw const PostgrestException(
+          message: 'An investment is either active or closed',
+          code: '22000',
+        );
+      }
+      update['status'] = status;
+    }
+    if (update.isEmpty) return;
+
+    final updatedRows = await client
+        .from('investments')
+        .update(update)
+        .eq('id', payload['investment_id'].toString())
+        .eq('user_id', userId)
+        .select('id');
+    if (updatedRows.isEmpty) {
+      throw const PostgrestException(
+        message: 'No matching investment was updated.',
+        code: 'P0002',
+      );
+    }
+  }
+
   @override
   Future<void> updateTransaction({
     required TransactionRecord transaction,
@@ -1537,6 +1649,8 @@ class MoneyRepository
           closeInvestment: payload['close_investment'] == true,
           note: payload['note']?.toString(),
         );
+      case 'update_investment':
+        await _updateInvestmentDirectly(payload);
       case 'update_transaction':
         final transaction = TransactionRecord.fromJson(
           Map<String, dynamic>.from(payload['transaction'] as Map),
@@ -1603,6 +1717,22 @@ String? _blankToNull(String? value) {
   final trimmed = value?.trim();
   if (trimmed == null || trimmed.isEmpty) return null;
   return trimmed;
+}
+
+/// The payload of an update_investment mutation: only the values that
+/// change are listed. An empty [description] clears it.
+Map<String, dynamic> investmentUpdatePayload({
+  required String investmentId,
+  String? name,
+  String? description,
+  String? status,
+}) {
+  return {
+    'investment_id': investmentId,
+    if (name != null) 'name': name.trim(),
+    if (description != null) 'description': description.trim(),
+    'status': ?status,
+  };
 }
 
 String _loanCategory(String type) {
