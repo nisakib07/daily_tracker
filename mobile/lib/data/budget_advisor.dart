@@ -411,8 +411,11 @@ const _maxCut = 0.5;
 /// transactions: average monthly spend per category, scaled down
 /// proportionally (preserving the user's actual spending mix) if the total
 /// would eat into a ~20% savings rate.
+/// [fixedCategories] are treated as fixed costs too, whatever their name:
+/// the categories of recurring expenses.
 BudgetSuggestion suggestBudgets({
   required List<TransactionRecord> transactions,
+  Set<String> fixedCategories = const {},
 }) {
   final history = summarizeBudgetHistory(transactions: transactions);
   if (!history.hasEnoughData) {
@@ -438,7 +441,9 @@ BudgetSuggestion suggestBudgets({
   // doesn't make the rent smaller. Only the rest is scaled down.
   final fixed = {
     for (final entry in avgCategorySpend.entries)
-      if (isFixedCostCategory(entry.key)) entry.key: entry.value,
+      if (isFixedCostCategory(entry.key) ||
+          fixedCategories.contains(entry.key))
+        entry.key: entry.value,
   };
   final fixedTotal = fixed.values.fold(0.0, (a, b) => a + b);
   final flexibleTotal = totalAvgSpend - fixedTotal;

@@ -21,6 +21,7 @@ Future<bool?> showBudgetEntrySheet({
   Map<String, double> previousMonthBudgets = const {},
   required List<TransactionRecord> transactions,
   MoneyDataSource? dataSource,
+  Set<String> fixedCategories = const {},
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
@@ -32,6 +33,7 @@ Future<bool?> showBudgetEntrySheet({
         previousMonthBudgets: previousMonthBudgets,
         transactions: transactions,
         dataSource: dataSource,
+        fixedCategories: fixedCategories,
       ),
     ),
   );
@@ -46,6 +48,7 @@ class BudgetEntrySheet extends StatefulWidget {
     this.previousMonthBudgets = const {},
     required this.transactions,
     this.dataSource,
+    this.fixedCategories = const {},
   });
 
   final DateTime month;
@@ -56,6 +59,10 @@ class BudgetEntrySheet extends StatefulWidget {
   final Map<String, double> previousMonthBudgets;
   final List<TransactionRecord> transactions;
   final MoneyDataSource? dataSource;
+
+  /// Categories of recurring expenses, which suggestions keep as they are
+  /// like rent and bills.
+  final Set<String> fixedCategories;
 
   @override
   State<BudgetEntrySheet> createState() => _BudgetEntrySheetState();
@@ -165,7 +172,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
     setState(() => _isSuggesting = true);
 
-    final suggestion = suggestBudgets(transactions: widget.transactions);
+    final suggestion = suggestBudgets(
+      transactions: widget.transactions,
+      fixedCategories: widget.fixedCategories,
+    );
     final summary = suggestion.summary;
     final amounts = suggestion.amounts;
 

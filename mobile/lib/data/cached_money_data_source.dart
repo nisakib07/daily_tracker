@@ -8,12 +8,13 @@ import 'money_repository.dart';
 import '../models/money_models.dart';
 import 'offline_mutation_queue.dart';
 import 'pending_mutations.dart';
+import 'recurring.dart';
 import 'secure_cache_store.dart';
 
 /// Keeps the last dashboard snapshot available while Supabase is contacted
 /// only for the initial load, stale-data revalidation, or after a mutation.
 class CachedMoneyDataSource
-    implements MoneyDataSource, AdvancedMoneyDataSource {
+    implements MoneyDataSource, AdvancedMoneyDataSource, RecurringDataSource {
   CachedMoneyDataSource(
     this.remote, {
     required this.cacheKey,
@@ -380,12 +381,19 @@ class CachedMoneyDataSource
   Future<void> _mutate({
     required String kind,
     required Map<String, dynamic> payload,
+    String? id,
   }) async {
     // remote is always a MoneyRepository in production, which implements
     // IdempotentMoneyMutationExecutor — every mutation goes through the
     // offline-capable queue path.
     final executor = remote as IdempotentMoneyMutationExecutor;
-    final mutation = _mutationQueue.create(kind, payload);
+    final mutation = _mutationQueue.create(kind, payload, id: id);
+    // A change with a set id that's already waiting, failed or was just
+    // saved (a recurring date added again before the refresh): it's there.
+    if (id != null) {
+      await _tryLoadQueue();
+      if (_alreadyHave(id)) return;
+    }
     if (await _hasQueuedChanges()) {
       // Older changes are still waiting to sync, so this one goes behind
       // them and the server gets them in the order they were made. Sent
@@ -417,6 +425,13 @@ class CachedMoneyDataSource
 
     _needsRemoteRefresh = true;
     _notifyStatus();
+  }
+
+  bool _alreadyHave(String id) {
+    bool matches(QueuedMoneyMutation item) => item.id == id;
+    return _mutationQueue.pendingMutations.any(matches) ||
+        _mutationQueue.failedMutations.any(matches) ||
+        _savedSinceFetch.any((saved) => saved.mutation.id == id);
   }
 
   void _drainQueueInBackground() => unawaited(_drainQueue());
@@ -802,6 +817,34 @@ class CachedMoneyDataSource
     kind: 'delete_transaction',
     payload: {'transaction_id': transactionId},
   );
+
+  @override
+  Future<void> createRecurringRule(RecurringRule rule) =>
+      _mutateRecurring(recurringCreateMutation(rule));
+
+  @override
+  Future<void> updateRecurringRule(RecurringRule rule) =>
+      _mutateRecurring(recurringUpdateMutation(rule));
+
+  @override
+  Future<void> deleteRecurringRule(String ruleId) =>
+      _mutateRecurring(recurringDeleteMutation(ruleId));
+
+  /// Added offline, it waits in the queue like any entry; its id is the
+  /// same on every phone, so it's never added twice.
+  @override
+  Future<void> addRecurringEntry(RecurringEntry entry) =>
+      _mutateRecurring(recurringAddMutation(entry));
+
+  @override
+  Future<void> skipRecurringDate({
+    required String ruleId,
+    required DateTime date,
+  }) => _mutateRecurring(recurringSkipMutation(ruleId, date));
+
+  Future<void> _mutateRecurring(RecurringMutation change) {
+    return _mutate(kind: change.kind, payload: change.payload, id: change.id);
+  }
 
   /// Stops using this data source (sign-out or another user signing in).
   /// A sync in progress stops before its next change; what's left stays

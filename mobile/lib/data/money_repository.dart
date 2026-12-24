@@ -8,6 +8,7 @@ import 'backup_restore.dart';
 import 'category_store.dart';
 import 'loan_position.dart';
 import 'offline_mutation_queue.dart';
+import 'recurring.dart';
 
 class AccountBalance {
   const AccountBalance({required this.account, required this.balance});
@@ -117,6 +118,9 @@ class DashboardSnapshot {
     required this.transactions,
     required this.budgets,
     this.serverSummary,
+    this.recurringRules = const [],
+    this.recurringOccurrences = const [],
+    this.recurringAvailable = false,
   });
 
   final List<Account> accounts;
@@ -125,6 +129,25 @@ class DashboardSnapshot {
   final List<TransactionRecord> transactions;
   final List<Budget> budgets;
   final DashboardServerSummary? serverSummary;
+
+  /// Repeating entries (scripts/010_recurring.sql), and the dates of them
+  /// already added or skipped.
+  final List<RecurringRule> recurringRules;
+  final List<RecurringOccurrence> recurringOccurrences;
+
+  /// Whether the server has the recurring tables (scripts/010 was run).
+  final bool recurringAvailable;
+
+  /// What's due from [recurringRules] on [today].
+  RecurringOverview recurringOverview(DateTime today) {
+    if (recurringRules.isEmpty) return RecurringOverview.empty;
+    return RecurringOverview.build(
+      rules: recurringRules,
+      occurrences: recurringOccurrences,
+      accounts: accounts,
+      today: today,
+    );
+  }
 
   factory DashboardSnapshot.fromJson(Map<String, dynamic> json) {
     List<Map<String, dynamic>> rows(String key) {
@@ -149,6 +172,13 @@ class DashboardSnapshot {
               Map<String, dynamic>.from(json['server_summary'] as Map),
             )
           : null,
+      recurringRules: rows(
+        'recurring_rules',
+      ).map(RecurringRule.fromJson).toList(),
+      recurringOccurrences: rows(
+        'recurring_occurrences',
+      ).map(RecurringOccurrence.fromJson).toList(),
+      recurringAvailable: json['recurring_available'] == true,
     );
   }
 
@@ -160,6 +190,11 @@ class DashboardSnapshot {
       'transactions': transactions.map((item) => item.toJson()).toList(),
       'budgets': budgets.map((item) => item.toJson()).toList(),
       'server_summary': serverSummary?.toJson(),
+      'recurring_rules': recurringRules.map((item) => item.toJson()).toList(),
+      'recurring_occurrences': recurringOccurrences
+          .map((item) => item.toJson())
+          .toList(),
+      'recurring_available': recurringAvailable,
     };
   }
 
@@ -463,13 +498,44 @@ abstract interface class MoneyDataSource {
   Future<void> deleteTransaction(String transactionId);
 }
 
+/// Saves recurring entries (scripts/010_recurring.sql). Kept apart from
+/// [MoneyDataSource], so a data source without them needs nothing new.
+abstract interface class RecurringDataSource {
+  /// Adds [rule]. Its id is the mutation's id, so make a new one (UUID v4)
+  /// for each rule.
+  Future<void> createRecurringRule(RecurringRule rule);
+
+  /// Saves every value of [rule] over the one with its id.
+  Future<void> updateRecurringRule(RecurringRule rule);
+
+  /// Deletes a rule. The entries it added stay.
+  Future<void> deleteRecurringRule(String ruleId);
+
+  /// Adds the entry for one of a rule's dates and remembers the date as
+  /// added. A date already added or skipped (on any phone) adds nothing.
+  Future<void> addRecurringEntry(RecurringEntry entry);
+
+  /// Remembers one of a rule's dates as skipped, on every phone.
+  Future<void> skipRecurringDate({
+    required String ruleId,
+    required DateTime date,
+  });
+}
+
+/// Shown for a recurring entry before migration 010 is run.
+const needsMigration010 =
+    'Recurring entries need the database update in '
+    'scripts/010_recurring.sql. Run it in the Supabase SQL editor, then '
+    'open the app again.';
+
 class MoneyRepository
     implements
         MoneyDataSource,
         AdvancedMoneyDataSource,
         IdempotentMoneyMutationExecutor,
         CategoryRenamer,
-        BackupRestorer {
+        BackupRestorer,
+        RecurringDataSource {
   /// [currentUserId] replaces the signed-in user's id (for tests).
   MoneyRepository(this.client, {String? Function()? currentUserId})
     : _userIdOverride = currentUserId;
@@ -548,6 +614,7 @@ class MoneyRepository
           .order('category'),
     );
     final summaryFuture = _optionalServerSummary(DateTime.now());
+    final recurringFuture = _fetchRecurring();
 
     await Future.wait<Object?>([
       accountsFuture,
@@ -556,6 +623,7 @@ class MoneyRepository
       transactionsFuture,
       budgetsFuture,
       summaryFuture,
+      recurringFuture,
     ]);
     final accountRows = await accountsFuture;
     final personRows = await peopleFuture;
@@ -563,6 +631,7 @@ class MoneyRepository
     final transactions = await transactionsFuture;
     final budgetRows = await budgetsFuture;
     final serverSummary = await summaryFuture;
+    final recurring = await recurringFuture;
 
     final accounts = accountRows
         .map((row) => Account.fromJson(Map<String, dynamic>.from(row as Map)))
@@ -586,7 +655,70 @@ class MoneyRepository
       transactions: transactions,
       budgets: budgets,
       serverSummary: serverSummary,
+      recurringRules: recurring.rules,
+      recurringOccurrences: recurring.occurrences,
+      recurringAvailable: recurring.available,
     );
+  }
+
+  /// Recurring rules and the dates of them already added or skipped
+  /// (scripts/010_recurring.sql). Before 010 the tables don't exist:
+  /// nothing repeats, and the Recurring screen says what to run. Any other
+  /// failure fails the refresh like the tables above, so dates already
+  /// dealt with are never mistaken for new ones.
+  Future<_RecurringRows> _fetchRecurring() async {
+    try {
+      final rulesFuture = _timed(
+        () => client.from('recurring_rules').select().order('created_at'),
+      );
+      final occurrencesFuture = _fetchRecurringOccurrences();
+      await Future.wait<Object?>([rulesFuture, occurrencesFuture]);
+      final ruleRows = await rulesFuture;
+      return (
+        rules: ruleRows
+            .map(
+              (row) =>
+                  RecurringRule.fromJson(Map<String, dynamic>.from(row as Map)),
+            )
+            .toList(),
+        occurrences: await occurrencesFuture,
+        available: true,
+      );
+    } on PostgrestException catch (error) {
+      if (!_isMissingTable(error)) rethrow;
+      return (
+        rules: const <RecurringRule>[],
+        occurrences: const <RecurringOccurrence>[],
+        available: false,
+      );
+    }
+  }
+
+  /// Every date already added or skipped. A page at a time, until an empty
+  /// one, so a server row limit can't cut the list short.
+  Future<List<RecurringOccurrence>> _fetchRecurringOccurrences() async {
+    const pageSize = 1000;
+    final occurrences = <RecurringOccurrence>[];
+    var from = 0;
+    while (true) {
+      final start = from;
+      final rows = await _timed(
+        () => client
+            .from('recurring_occurrences')
+            .select('rule_id,occurs_on,action,transaction_id')
+            .order('occurs_on')
+            .order('rule_id')
+            .range(start, start + pageSize - 1),
+      );
+      if (rows.isEmpty) break;
+      occurrences.addAll(
+        rows.map(
+          (row) => RecurringOccurrence.fromJson(Map<String, dynamic>.from(row)),
+        ),
+      );
+      from += rows.length;
+    }
+    return occurrences;
   }
 
   /// Every transaction, newest first. Pages by keyset (each page starts
@@ -1584,6 +1716,46 @@ class MoneyRepository
   }
 
   @override
+  Future<void> createRecurringRule(RecurringRule rule) =>
+      _sendRecurring(recurringCreateMutation(rule));
+
+  @override
+  Future<void> updateRecurringRule(RecurringRule rule) =>
+      _sendRecurring(recurringUpdateMutation(rule));
+
+  @override
+  Future<void> deleteRecurringRule(String ruleId) =>
+      _sendRecurring(recurringDeleteMutation(ruleId));
+
+  @override
+  Future<void> addRecurringEntry(RecurringEntry entry) =>
+      _sendRecurring(recurringAddMutation(entry));
+
+  @override
+  Future<void> skipRecurringDate({
+    required String ruleId,
+    required DateTime date,
+  }) => _sendRecurring(recurringSkipMutation(ruleId, date));
+
+  /// Recurring changes only go through apply_money_mutation (migration
+  /// 010): there's no table to write to before it.
+  Future<void> _sendRecurring(RecurringMutation change) async {
+    if (_currentUserId() == null) {
+      throw const AuthException(
+        'You must be signed in to change recurring entries.',
+      );
+    }
+    await executeMutation(
+      QueuedMoneyMutation(
+        id: change.id ?? const Uuid().v4(),
+        kind: change.kind,
+        payload: change.payload,
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
   Future<TransactionPage> fetchTransactionPage({
     TransactionCursor? before,
     int limit = 100,
@@ -1857,6 +2029,13 @@ class MoneyRepository
         // Needs the archived_at column, which migration 006 adds along with
         // archive_account itself.
         throw const DatabaseUpdateNeededException(_needsMigration006);
+      case 'create_recurring_rule':
+      case 'update_recurring_rule':
+      case 'delete_recurring_rule':
+      case 'add_recurring':
+      case 'skip_recurring':
+        // Their tables come with migration 010, along with these kinds.
+        throw const DatabaseUpdateNeededException(needsMigration010);
       case 'clear_budgets':
         await clearBudgetsForMonth(_payloadDate(payload, 'month'));
       case 'delete_investment':
@@ -1939,4 +2118,16 @@ double? _nullableNumber(Object? value) => value == null ? null : _number(value);
 
 DateTime _payloadDate(Map<String, dynamic> payload, String key) {
   return DateTime.parse(payload[key].toString());
+}
+
+/// What [MoneyRepository] reads from the recurring tables.
+typedef _RecurringRows = ({
+  List<RecurringRule> rules,
+  List<RecurringOccurrence> occurrences,
+  bool available,
+});
+
+/// A table that isn't there: scripts/010_recurring.sql hasn't been run.
+bool _isMissingTable(PostgrestException error) {
+  return error.code == 'PGRST205' || error.code == '42P01';
 }

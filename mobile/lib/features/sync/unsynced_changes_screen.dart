@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/date_times.dart';
 import '../../core/formatters.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/money_repository.dart';
 import '../../data/offline_mutation_queue.dart';
 import '../../data/reconcile.dart';
+import '../../data/recurring.dart';
+import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_form_page.dart';
@@ -341,8 +344,65 @@ MutationDescription describeQueuedMutation(
     ),
     'replace_budgets' => MutationDescription('Update budgets', month('month')),
     'clear_budgets' => MutationDescription('Clear budgets', month('month')),
+    'create_recurring_rule' => MutationDescription(
+      'Add recurring ${money('amount')}',
+      _recurringDetail(payload),
+    ),
+    'update_recurring_rule' => MutationDescription(
+      payload['paused'] == true
+          ? 'Pause recurring entry'
+          : 'Edit recurring ${money('amount')}',
+      _recurringDetail(payload),
+    ),
+    'delete_recurring_rule' => MutationDescription(
+      'Delete recurring entry',
+      _recurringTitle(snapshot, text('rule_id')),
+    ),
+    'add_recurring' => MutationDescription(
+      '${_recurringTypeLabel(text('type'))} ${money('amount')}',
+      join([
+        'Recurring: ${_recurringTitle(snapshot, text('rule_id'))}',
+        if (text('type') != 'income') 'from ${account('from_account_id')}',
+        if (text('type') != 'expense') 'to ${account('to_account_id')}',
+      ]),
+    ),
+    'skip_recurring' => MutationDescription(
+      'Skip ${_recurringTitle(snapshot, text('rule_id'))}',
+      _day(payload['occurs_on']),
+    ),
     _ => MutationDescription('Change', mutation.kind),
   };
+}
+
+/// "Rent · Monthly on the 5th" for a recurring rule's payload.
+String _recurringDetail(Map<String, dynamic> payload) {
+  final rule = RecurringRule.fromJson({
+    ...payload,
+    'id': payload['rule_id'] ?? '',
+  });
+  return [rule.title, describeRecurringSchedule(rule)].join(' · ');
+}
+
+String _recurringTypeLabel(String type) {
+  return switch (type) {
+    'income' => 'Income',
+    'transfer' => 'Transfer',
+    _ => 'Expense',
+  };
+}
+
+/// A recurring rule's name, as the app has it.
+String _recurringTitle(DashboardSnapshot? snapshot, String ruleId) {
+  for (final rule in snapshot?.recurringRules ?? const <RecurringRule>[]) {
+    if (rule.id == ruleId) return rule.title;
+  }
+  return 'recurring entry';
+}
+
+/// "5 Dec 2026" for a date column's value.
+String _day(Object? value) {
+  final date = parseSupabaseDate(value);
+  return date == null ? '' : DateFormat('d MMM yyyy').format(date);
 }
 
 /// "real balance ৳4,230 · -৳80" for a reconcile; empty for another account

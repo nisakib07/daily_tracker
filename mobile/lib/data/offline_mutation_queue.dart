@@ -130,9 +130,15 @@ class OfflineMutationQueue {
 
   List<QueuedMoneyMutation> get failedMutations => List.unmodifiable(_failed);
 
-  QueuedMoneyMutation create(String kind, Map<String, dynamic> payload) {
+  /// A new mutation. [id] gives it a set id (a recurring entry's date has
+  /// the same one on every phone); otherwise it gets a random one.
+  QueuedMoneyMutation create(
+    String kind,
+    Map<String, dynamic> payload, {
+    String? id,
+  }) {
     return QueuedMoneyMutation(
-      id: _uuid.v4(),
+      id: id ?? _uuid.v4(),
       kind: kind,
       payload: payload,
       createdAt: _clock(),

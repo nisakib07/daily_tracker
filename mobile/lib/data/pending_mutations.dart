@@ -34,6 +34,8 @@ DashboardSnapshot applyPendingMutations(
   final investments = [...snapshot.investments];
   final transactions = [...snapshot.transactions];
   final budgets = [...snapshot.budgets];
+  final rules = [...snapshot.recurringRules];
+  final occurrences = [...snapshot.recurringOccurrences];
   final onServer = {for (final item in snapshot.transactions) item.id};
 
   for (final mutation in pending) {
@@ -193,6 +195,83 @@ DashboardSnapshot applyPendingMutations(
                 : null,
           );
         });
+        // The server pauses the recurring entries using it (migration 010).
+        if (archived) {
+          _replaceWhere(
+            rules,
+            (rule) => !rule.paused && rule.accountIds.contains(archivedId),
+            (rule) => rule.copyWith(pausedAt: mutation.createdAt),
+          );
+        }
+      case 'create_recurring_rule':
+        // The rule's id is the mutation id, as on the server.
+        if (!rules.any((rule) => rule.id == mutation.id)) {
+          rules.add(
+            _recurringRule(
+              payload,
+              id: mutation.id,
+              createdAt: mutation.createdAt,
+              pausedAt: payload['paused'] == true ? mutation.createdAt : null,
+            ).copyWith(pending: waiting),
+          );
+        }
+      case 'update_recurring_rule':
+        final ruleId = text('rule_id');
+        _replaceWhere(rules, (rule) => rule.id == ruleId, (rule) {
+          return _recurringRule(
+            payload,
+            id: rule.id,
+            createdAt: rule.createdAt,
+            pausedAt: payload['paused'] == true
+                ? rule.pausedAt ?? mutation.createdAt
+                : null,
+          ).copyWith(pending: waiting);
+        });
+      case 'delete_recurring_rule':
+        final ruleId = text('rule_id');
+        rules.removeWhere((rule) => rule.id == ruleId);
+        occurrences.removeWhere((item) => item.ruleId == ruleId);
+      case 'skip_recurring':
+      case 'add_recurring':
+        final ruleId = text('rule_id');
+        final date = parseSupabaseDate(payload['occurs_on']);
+        if (ruleId == null || date == null) break;
+        // Each date is added or skipped once; whatever came first stays,
+        // as on the server.
+        if (occurrences.any((item) {
+          return item.ruleId == ruleId && item.occursOn == date;
+        })) {
+          break;
+        }
+        final adding = mutation.kind == 'add_recurring';
+        occurrences.add(
+          RecurringOccurrence(
+            ruleId: ruleId,
+            occursOn: date,
+            skipped: !adding,
+            transactionId: adding ? mutation.id : null,
+            pending: waiting,
+          ),
+        );
+        if (!adding) break;
+        RecurringRule? rule;
+        for (final item in rules) {
+          if (item.id == ruleId) rule = item;
+        }
+        // The server takes the type from the rule.
+        final type = rule?.type ?? text('type') ?? 'expense';
+        addTransaction(
+          type: type,
+          from: type == 'income'
+              ? null
+              : text('from_account_id') ?? rule?.fromAccountId,
+          to: type == 'expense'
+              ? null
+              : text('to_account_id') ?? rule?.toAccountId,
+          category: type == 'transfer'
+              ? 'Transfer'
+              : text('category') ?? rule?.category,
+        );
       case 'create_investment':
         if (!investments.any((item) => item.id == mutation.id)) {
           investments.insert(
@@ -346,7 +425,26 @@ DashboardSnapshot applyPendingMutations(
     // The server's balances and monthly totals don't include the pending
     // changes, so let the snapshot compute them from its transactions.
     serverSummary: null,
+    recurringRules: rules,
+    recurringOccurrences: occurrences,
+    recurringAvailable: snapshot.recurringAvailable,
   );
+}
+
+/// A rule as create_recurring_rule or update_recurring_rule's [payload]
+/// describes it.
+RecurringRule _recurringRule(
+  Map<String, dynamic> payload, {
+  required String id,
+  required DateTime createdAt,
+  required DateTime? pausedAt,
+}) {
+  return RecurringRule.fromJson({
+    ...payload,
+    'id': id,
+    'created_at': createdAt,
+    'paused_at': pausedAt,
+  });
 }
 
 /// Inserts [transaction] before the first older one, keeping the list in

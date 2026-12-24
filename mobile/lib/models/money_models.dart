@@ -285,6 +285,240 @@ class Budget {
   }
 }
 
+/// How often a recurring entry repeats.
+enum RecurringFrequency { monthly, weekly, yearly }
+
+/// What happens on a recurring entry's date: [auto] adds the entry by
+/// itself, [remind] asks (add or skip with one tap).
+enum RecurringMode { auto, remind }
+
+/// A repeating entry (rent, bills, DPS, salary...), from the
+/// recurring_rules table (scripts/010_recurring.sql). Dates are local
+/// calendar days at midnight.
+class RecurringRule {
+  const RecurringRule({
+    required this.id,
+    required this.type,
+    required this.amount,
+    this.fromAccountId,
+    this.toAccountId,
+    this.category,
+    this.note,
+    required this.frequency,
+    this.every = 1,
+    this.dayOfMonth,
+    this.weekday,
+    this.monthOfYear,
+    required this.startsOn,
+    this.endsOn,
+    this.endAfter,
+    required this.mode,
+    this.pausedAt,
+    required this.activeFrom,
+    required this.createdAt,
+    this.pending = false,
+  });
+
+  final String id;
+
+  /// expense, income or transfer.
+  final String type;
+  final double amount;
+  final String? fromAccountId;
+  final String? toAccountId;
+  final String? category;
+  final String? note;
+  final RecurringFrequency frequency;
+
+  /// Every this many months, weeks or years.
+  final int every;
+
+  /// 1-31 for monthly and yearly. 31 means the last day of a shorter month.
+  final int? dayOfMonth;
+
+  /// 1 (Monday) to 7 (Sunday), for weekly.
+  final int? weekday;
+
+  /// 1-12, for yearly.
+  final int? monthOfYear;
+  final DateTime startsOn;
+
+  /// The last day it may happen on, if it ends on a date.
+  final DateTime? endsOn;
+
+  /// How many times it happens in all, if it ends after a number of times.
+  final int? endAfter;
+  final RecurringMode mode;
+
+  /// When it was paused; null while it runs.
+  final DateTime? pausedAt;
+
+  /// No date before this one is added or asked about. Moved forward when a
+  /// paused rule is resumed or its schedule changes.
+  final DateTime activeFrom;
+  final DateTime createdAt;
+
+  /// Whether this shows a change made on this phone that hasn't synced.
+  final bool pending;
+
+  bool get paused => pausedAt != null;
+
+  bool get isTransfer => type == 'transfer';
+
+  bool get isIncome => type == 'income';
+
+  /// What it's called on screen: its note, or else its category.
+  String get title {
+    final text = note?.trim() ?? '';
+    if (text.isNotEmpty) return text;
+    final name = category?.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    return isTransfer ? 'Transfer' : 'Recurring entry';
+  }
+
+  /// The accounts it uses.
+  Iterable<String> get accountIds => [?fromAccountId, ?toAccountId];
+
+  RecurringRule copyWith({
+    String? id,
+    double? amount,
+    RecurringMode? mode,
+    DateTime? pausedAt,
+    bool clearPausedAt = false,
+    DateTime? activeFrom,
+    bool? pending,
+  }) {
+    return RecurringRule(
+      id: id ?? this.id,
+      type: type,
+      amount: amount ?? this.amount,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      category: category,
+      note: note,
+      frequency: frequency,
+      every: every,
+      dayOfMonth: dayOfMonth,
+      weekday: weekday,
+      monthOfYear: monthOfYear,
+      startsOn: startsOn,
+      endsOn: endsOn,
+      endAfter: endAfter,
+      mode: mode ?? this.mode,
+      pausedAt: clearPausedAt ? null : pausedAt ?? this.pausedAt,
+      activeFrom: activeFrom ?? this.activeFrom,
+      createdAt: createdAt,
+      pending: pending ?? this.pending,
+    );
+  }
+
+  factory RecurringRule.fromJson(Map<String, dynamic> json) {
+    final startsOn =
+        parseSupabaseDate(json['starts_on']) ??
+        DateTime.fromMillisecondsSinceEpoch(0);
+    return RecurringRule(
+      id: _string(json['id']),
+      type: _string(json['type'], fallback: 'expense'),
+      amount: _double(json['amount']),
+      fromAccountId: _nullableString(json['from_account_id']),
+      toAccountId: _nullableString(json['to_account_id']),
+      category: _nullableString(json['category']),
+      note: _nullableString(json['note']),
+      frequency: RecurringFrequency.values.firstWhere(
+        (value) => value.name == json['frequency'],
+        orElse: () => RecurringFrequency.monthly,
+      ),
+      every: _int(json['repeat_every']) ?? 1,
+      dayOfMonth: _int(json['day_of_month']),
+      weekday: _int(json['weekday']),
+      monthOfYear: _int(json['month_of_year']),
+      startsOn: startsOn,
+      endsOn: parseSupabaseDate(json['ends_on']),
+      endAfter: _int(json['end_after']),
+      mode: json['mode'] == 'auto' ? RecurringMode.auto : RecurringMode.remind,
+      pausedAt: _nullableDateTime(json['paused_at']),
+      activeFrom: parseSupabaseDate(json['active_from']) ?? startsOn,
+      createdAt:
+          _nullableDateTime(json['created_at']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  /// The columns as the table has them (also the cache's copy).
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      ...toPayload(),
+      'paused_at': pausedAt == null ? null : toSupabaseTimestamp(pausedAt!),
+      'created_at': toSupabaseTimestamp(createdAt),
+    };
+  }
+
+  /// What create_recurring_rule and update_recurring_rule send: every
+  /// column, set rather than added to, so sending it twice is harmless.
+  Map<String, dynamic> toPayload() {
+    return {
+      'type': type,
+      'amount': amount,
+      'from_account_id': fromAccountId,
+      'to_account_id': toAccountId,
+      'category': category,
+      'note': note,
+      'frequency': frequency.name,
+      'repeat_every': every,
+      'day_of_month': dayOfMonth,
+      'weekday': weekday,
+      'month_of_year': monthOfYear,
+      'starts_on': toSupabaseDate(startsOn),
+      'ends_on': endsOn == null ? null : toSupabaseDate(endsOn!),
+      'end_after': endAfter,
+      'mode': mode.name,
+      'paused': paused,
+      'active_from': toSupabaseDate(activeFrom),
+    };
+  }
+}
+
+/// A date of a recurring entry that was dealt with: added or skipped. Each
+/// date is dealt with once (the table's key is the rule and the date).
+class RecurringOccurrence {
+  const RecurringOccurrence({
+    required this.ruleId,
+    required this.occursOn,
+    required this.skipped,
+    this.transactionId,
+    this.pending = false,
+  });
+
+  final String ruleId;
+  final DateTime occursOn;
+  final bool skipped;
+  final String? transactionId;
+
+  /// Whether this was done on this phone and hasn't synced yet.
+  final bool pending;
+
+  factory RecurringOccurrence.fromJson(Map<String, dynamic> json) {
+    return RecurringOccurrence(
+      ruleId: _string(json['rule_id']),
+      occursOn:
+          parseSupabaseDate(json['occurs_on']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      skipped: json['action'] == 'skipped',
+      transactionId: _nullableString(json['transaction_id']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'rule_id': ruleId,
+      'occurs_on': toSupabaseDate(occursOn),
+      'action': skipped ? 'skipped' : 'added',
+      'transaction_id': transactionId,
+    };
+  }
+}
+
 String _string(Object? value, {String fallback = ''}) {
   if (value == null) return fallback;
   return value.toString();
@@ -299,6 +533,12 @@ String? _nullableString(Object? value) {
 double _double(Object? value) {
   if (value is num) return value.toDouble();
   return double.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+int? _int(Object? value) {
+  if (value == null) return null;
+  if (value is num) return value.toInt();
+  return int.tryParse(value.toString());
 }
 
 DateTime _dateTime(Object? value) {

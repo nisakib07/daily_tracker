@@ -24,6 +24,7 @@ import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_messages.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
+import '../recurring/recurring_screen.dart';
 import 'restore_backup_screen.dart';
 
 Future<void> showSettingsSheet({
@@ -576,6 +577,26 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     }
   }
 
+  /// Opens the list of recurring entries (rent, bills, salary).
+  Future<void> _openRecurring() async {
+    final source = widget.dataSource;
+    if (source == null) return;
+    DashboardSnapshot snapshot;
+    try {
+      snapshot = source.snapshot ?? await source.fetchDashboard();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = friendlyErrorMessage(error));
+      return;
+    }
+    if (!mounted) return;
+    await showRecurringScreen(
+      context: context,
+      snapshot: snapshot,
+      dataSource: source,
+    );
+  }
+
   /// Picks a backup file, checks it, and opens the restore page, which
   /// shows what restoring it would add before adding anything.
   Future<void> _restoreBackup() async {
@@ -688,6 +709,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                         ),
                         const SizedBox(height: 14),
                         const _SecuritySection(),
+                        if (widget.dataSource != null) ...[
+                          const SizedBox(height: 14),
+                          _RecurringSection(onOpen: _openRecurring),
+                        ],
                         if (widget.dataSource != null &&
                             widget.userId != null) ...[
                           const SizedBox(height: 14),
@@ -810,6 +835,67 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 }
 
 enum _ExportKind { csv, backup }
+
+class _RecurringSection extends StatelessWidget {
+  const _RecurringSection({required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 8,
+      shadowColor: AppTheme.neonAmber.withValues(alpha: 0.25),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppTheme.neonAmber.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.event_repeat,
+                color: AppTheme.neonAmber,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Recurring entries',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    'Rent, bills, DPS and salary that repeat',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              key: const ValueKey('settings-recurring'),
+              onPressed: onOpen,
+              child: const Text('Open'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _DataExportSection extends StatelessWidget {
   const _DataExportSection({

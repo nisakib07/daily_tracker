@@ -71,6 +71,7 @@ Future<bool?> showEditTransactionSheet({
   required List<AccountBalance> accounts,
   required List<Person> people,
   MoneyDataSource? dataSource,
+  Future<String?> Function(BuildContext context)? onRepeat,
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
@@ -81,6 +82,7 @@ Future<bool?> showEditTransactionSheet({
           accounts: accounts,
           people: people,
           dataSource: dataSource,
+          onRepeat: onRepeat,
         );
       },
     ),
@@ -692,12 +694,17 @@ class EditTransactionSheet extends StatefulWidget {
     required this.accounts,
     required this.people,
     this.dataSource,
+    this.onRepeat,
   });
 
   final TransactionRecord transaction;
   final List<AccountBalance> accounts;
   final List<Person> people;
   final MoneyDataSource? dataSource;
+
+  /// Sets up a recurring entry like this one (Repeat this). Returns what to
+  /// say once one was saved, or null. Not offered when null.
+  final Future<String?> Function(BuildContext context)? onRepeat;
 
   @override
   State<EditTransactionSheet> createState() => _EditTransactionSheetState();
@@ -716,6 +723,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
   late DateTime _selectedDate;
   bool _isSaving = false;
   String? _error;
+  String? _repeatNotice;
 
   // What the form started with, to tell whether leaving would lose an edit.
   String? _originalAccountId;
@@ -961,6 +969,15 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
       accent: _accent,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
+      actions: [
+        if (widget.onRepeat != null && _repeatable)
+          IconButton(
+            key: const ValueKey('transaction-repeat'),
+            tooltip: 'Repeat this',
+            onPressed: _isSaving ? null : _repeat,
+            icon: Icon(Icons.event_repeat, color: _accent),
+          ),
+      ],
       child: Form(
         key: _formKey,
         child: Column(
@@ -1078,6 +1095,15 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                         ),
                       ),
                     ],
+                    if (_repeatNotice != null) ...[
+                      const SizedBox(height: 12),
+                      AppInlineNotice(
+                        key: const ValueKey('transaction-repeat-notice'),
+                        icon: Icons.event_repeat,
+                        message: _repeatNotice!,
+                        color: _accent,
+                      ),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       AppInlineNotice(
@@ -1102,6 +1128,16 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
         ),
       ),
     );
+  }
+
+  /// Income, expense and transfer can repeat; loans and investments can't.
+  bool get _repeatable =>
+      const {'income', 'expense', 'transfer'}.contains(_transaction.type);
+
+  Future<void> _repeat() async {
+    final message = await widget.onRepeat!(context);
+    if (!mounted || message == null) return;
+    setState(() => _repeatNotice = message);
   }
 
   String? _initialAccountId() {
