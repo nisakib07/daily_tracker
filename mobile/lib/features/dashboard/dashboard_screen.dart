@@ -26,6 +26,7 @@ import '../accounts/account_edit_sheet.dart';
 import '../accounts/account_types.dart';
 import '../accounts/archived_accounts_screen.dart';
 import '../analytics/analytics_sheet.dart';
+import '../auth/sign_out.dart';
 import '../budget/budget_entry_sheet.dart';
 import '../investments/investment_entry_sheets.dart';
 import '../people/people_entry_sheets.dart';
@@ -227,40 +228,27 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _signOut() async {
-    // Unsynced changes aren't lost by signing out: they stay on this phone
-    // and sync the next time this account signs in here. But nothing said
-    // so, and uninstalling first would lose them.
+    // Signing out removes this account's data from the phone, changes that
+    // haven't synced included, so those are named first.
     final dataSource = widget.dataSource;
-    if (dataSource is CachedMoneyDataSource) {
-      final pending = dataSource.pendingMutationCount;
-      final failed = dataSource.failedMutationCount;
-      if (pending + failed > 0) {
-        String changes(int count) => '$count change${count == 1 ? '' : 's'}';
+    final cached = dataSource is CachedMoneyDataSource ? dataSource : null;
+    if (cached != null) {
+      final message = unsyncedSignOutWarning(
+        pending: cached.pendingMutationCount,
+        failed: cached.failedMutationCount,
+      );
+      if (message != null) {
         final confirmed = await showAppDestructiveConfirmation(
           context: context,
           title: 'Sign out with unsynced changes?',
-          message: [
-            if (pending > 0)
-              pending == 1
-                  ? "1 change hasn't reached the server yet. It'll stay on "
-                        'this phone and sync the next time you sign in here '
-                        'with this account.'
-                  : "${changes(pending)} haven't reached the server yet. "
-                        "They'll stay on this phone and sync the next time "
-                        'you sign in here with this account.',
-            if (failed > 0)
-              "${changes(failed)} couldn't be saved; review them first if "
-                  'you still need them.',
-            'Uninstalling the app before then would lose '
-                '${pending + failed == 1 ? 'it' : 'them'}.',
-          ].join(' '),
-          confirmLabel: 'Sign out anyway',
+          message: message,
+          confirmLabel: 'Sign out and delete',
           icon: Icons.cloud_off_outlined,
         );
         if (!confirmed) return;
       }
     }
-    await (widget.signOut?.call() ?? Supabase.instance.client.auth.signOut());
+    await signOutAndClearPhone(dataSource: cached, signOut: widget.signOut);
   }
 
   Future<void> _showEntrySheet(

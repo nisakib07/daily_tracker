@@ -102,6 +102,11 @@ class OfflineMutationQueue {
   final List<QueuedMoneyMutation> _mutations = [];
   final List<QueuedMoneyMutation> _failed = [];
 
+  // Saves still being written, so clear() can wait for them: one finishing
+  // after the delete would bring the queue back.
+  final Set<Future<void>> _writes = {};
+  bool _cleared = false;
+
   /// How many times a mutation may fail for reasons other than being offline
   /// (server errors, an expired session) before it is moved to the failed
   /// list for the user to retry or discard.
@@ -187,11 +192,12 @@ class OfflineMutationQueue {
     await load();
     var applied = 0;
 
-    while (_mutations.isNotEmpty && !isCancelled()) {
+    while (_mutations.isNotEmpty && !isCancelled() && !_cleared) {
       final mutation = _mutations.first;
       try {
         await executor.executeMutation(mutation);
       } catch (error) {
+        if (_cleared) return applied;
         // Offline, or stopped (signed out) while it was being sent: keep
         // everything queued, in order, for the next drain.
         if (isRetryableMutationError(error) || isCancelled()) return applied;
@@ -215,12 +221,34 @@ class OfflineMutationQueue {
         continue;
       }
 
+      // Cleared (signed out) while it was being sent.
+      if (_cleared) return applied;
       _mutations.removeAt(0);
       applied++;
       await _persist();
     }
 
     return applied;
+  }
+
+  /// Deletes every queued and failed mutation from this phone (signing
+  /// out). Nothing is saved afterwards, so a sync still running can't bring
+  /// the queue back; a change it was sending when this was called may
+  /// still reach the server.
+  Future<void> clear() async {
+    _cleared = true;
+    _mutations.clear();
+    _failed.clear();
+    _loadFuture = Future<void>.value();
+    while (_writes.isNotEmpty) {
+      try {
+        await Future.wait(_writes.toList());
+      } catch (_) {
+        // A failed save leaves nothing behind to delete.
+      }
+    }
+    await _store.delete(_key);
+    await _store.delete(_failedKey);
   }
 
   /// Moves failed mutations back to the front of the queue, in their
@@ -257,12 +285,16 @@ class OfflineMutationQueue {
   }
 
   Future<void> _read() async {
+    final pending = await _readList(_key);
+    final failed = await _readList(_failedKey);
+    // Cleared while reading: what was read is already deleted.
+    if (_cleared) return;
     _mutations
       ..clear()
-      ..addAll(await _readList(_key));
+      ..addAll(pending);
     _failed
       ..clear()
-      ..addAll(await _readList(_failedKey));
+      ..addAll(failed);
   }
 
   Future<List<QueuedMoneyMutation>> _readList(String key) async {
@@ -286,8 +318,17 @@ class OfflineMutationQueue {
   }
 
   Future<void> _persist() async {
-    await _writeList(_key, _mutations);
-    await _writeList(_failedKey, _failed);
+    if (_cleared) return;
+    final write = () async {
+      await _writeList(_key, _mutations);
+      await _writeList(_failedKey, _failed);
+    }();
+    _writes.add(write);
+    try {
+      await write;
+    } finally {
+      _writes.remove(write);
+    }
   }
 
   Future<void> _writeList(

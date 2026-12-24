@@ -12,10 +12,14 @@ abstract interface class DashboardCacheStore {
   Future<void> delete(String key);
 }
 
+/// Small secrets kept in the platform's secure storage (Android Keystore,
+/// iOS Keychain): the cache encryption key and the Supabase session.
 abstract interface class SecureKeyStore {
   Future<String?> read(String key);
 
   Future<void> write(String key, String value);
+
+  Future<void> delete(String key);
 }
 
 class PlatformSecureKeyStore implements SecureKeyStore {
@@ -30,6 +34,9 @@ class PlatformSecureKeyStore implements SecureKeyStore {
   @override
   Future<void> write(String key, String value) =>
       _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
 }
 
 /// Stores large cache payloads in preferences after AES-256-GCM encryption.
@@ -172,5 +179,10 @@ class MemorySecureKeyStore implements SecureKeyStore {
   @override
   Future<void> write(String key, String value) async {
     _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
   }
 }

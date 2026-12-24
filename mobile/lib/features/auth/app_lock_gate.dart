@@ -9,10 +9,11 @@ import '../../core/app_config.dart';
 import '../../core/app_lock_controller.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/aurora_background.dart';
+import 'sign_out.dart';
 
 /// Covers the whole app with a biometric/device-credential lock screen while
-/// someone is signed in and app lock is on. Locks on cold start and whenever
-/// the app returns from the background.
+/// someone is signed in and app lock is on. Locks on cold start and when the
+/// app comes back after more than [gracePeriod] in the background.
 ///
 /// It wraps the Navigator (see MoneyMasterApp's builder) rather than a page:
 /// a lock inside the dashboard page left every screen pushed above it
@@ -24,6 +25,9 @@ class AppLockGate extends ConsumerStatefulWidget {
     required this.child,
     required this.navigatorKey,
     this.signedIn,
+    this.clock,
+    this.signOut,
+    this.unsyncedChanges,
   });
 
   final Widget child;
@@ -34,6 +38,22 @@ class AppLockGate extends ConsumerStatefulWidget {
 
   /// Whether someone is signed in. Defaults to following Supabase auth.
   final ValueListenable<bool>? signedIn;
+
+  /// Defaults to [DateTime.now]. Tests move it on.
+  final DateTime Function()? clock;
+
+  /// Signs out from the lock screen. Defaults to [signOutAndClearPhone]
+  /// with the signed-in data source.
+  final Future<void> Function()? signOut;
+
+  /// Changes not synced yet (waiting, failed), for the lock screen's sign-out
+  /// warning. Defaults to the signed-in data source's.
+  final ({int pending, int failed}) Function()? unsyncedChanges;
+
+  /// How long the app may be in the background without locking, so a quick
+  /// look at another app (copying a bKash transaction ID, say) doesn't ask
+  /// for a fingerprint again.
+  static const gracePeriod = Duration(minutes: 1);
 
   @override
   ConsumerState<AppLockGate> createState() => _AppLockGateState();
@@ -46,8 +66,18 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
   late bool _wasSignedIn;
   bool _locked = false;
   bool _appliedInitialState = false;
+  bool _justSignedIn = false;
   bool _authenticating = false;
-  bool _pendingRelock = false;
+  bool _confirmingSignOut = false;
+  bool _signingOut = false;
+
+  // When the app last went to the background, by the wall clock (which
+  // keeps counting while the phone sleeps) and by a stopwatch (which a
+  // changed clock doesn't fool).
+  DateTime? _leftAt;
+  final Stopwatch _awayWatch = Stopwatch();
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
 
   @override
   void initState() {
@@ -73,12 +103,17 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     if (!signedIn) {
       widget.navigatorKey.currentState?.popUntil((route) => route.isFirst);
     }
-    // Signing in has just proved who this is, so don't ask again straight
-    // away; signing out leaves nothing to protect.
     setState(() {
-      _appliedInitialState = true;
       _locked = false;
-      _pendingRelock = false;
+      _confirmingSignOut = false;
+      _signingOut = false;
+      _leftAt = null;
+      // Signing out leaves nothing to protect. Signing in has just proved
+      // who this is, so it isn't locked straight away, unless the last
+      // session ended with "Sign out instead" on the lock screen. That is
+      // decided in build, once the settings have loaded.
+      _appliedInitialState = !signedIn;
+      _justSignedIn = signedIn;
     });
   }
 
@@ -86,12 +121,31 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_signedIn.value || !ref.read(appLockProvider).enabled) return;
 
-    if (state == AppLifecycleState.paused) {
-      _pendingRelock = true;
-    } else if (state == AppLifecycleState.resumed && _pendingRelock) {
-      _pendingRelock = false;
-      _lockAndPrompt();
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      // The system's own PIN screen sends the app to the background too.
+      // That isn't leaving it: counting it locked the app again as soon as
+      // it was unlocked, asking over and over.
+      if (_authenticating || _locked || _leftAt != null) return;
+      _leftAt = _now();
+      _awayWatch
+        ..reset()
+        ..start();
+    } else if (state == AppLifecycleState.resumed) {
+      final leftAt = _leftAt;
+      if (leftAt == null) return;
+      _leftAt = null;
+      _awayWatch.stop();
+      if (_awayTooLong(leftAt)) _lockAndPrompt();
     }
+  }
+
+  bool _awayTooLong(DateTime leftAt) {
+    final away = _now().difference(leftAt);
+    // A clock set back counts as too long.
+    return away.isNegative ||
+        away >= AppLockGate.gracePeriod ||
+        _awayWatch.elapsed >= AppLockGate.gracePeriod;
   }
 
   void _lockAndPrompt() {
@@ -108,20 +162,42 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
   Future<void> _unlock() async {
     if (_authenticating) return;
     setState(() => _authenticating = true);
-    final success = await ref.read(appLockProvider.notifier).authenticate();
+    final lock = ref.read(appLockProvider.notifier);
+    final success = await lock.authenticate();
     if (!mounted) return;
     setState(() {
       _authenticating = false;
-      if (success) _locked = false;
+      if (success) {
+        _locked = false;
+        _confirmingSignOut = false;
+      }
     });
+    if (success) unawaited(lock.unlocked());
+  }
+
+  ({int pending, int failed}) _unsynced() {
+    final unsyncedChanges = widget.unsyncedChanges;
+    if (unsyncedChanges != null) return unsyncedChanges();
+    final dataSource = SignedInData.current;
+    return (
+      pending: dataSource?.pendingMutationCount ?? 0,
+      failed: dataSource?.failedMutationCount ?? 0,
+    );
   }
 
   Future<void> _signOut() async {
-    // The one way out if biometrics/device credential stop working while
-    // app-lock is enabled — signing out ends the local session (Supabase
-    // auth + RLS remain the real security boundary), and _onSessionChanged
-    // then closes every open screen and removes the lock.
-    await Supabase.instance.client.auth.signOut();
+    // Also the way out if the fingerprint or screen lock stops working.
+    // The next sign-in still has to be unlocked, so a password saved on
+    // the phone can't be used to get past the lock; _onSessionChanged then
+    // closes every open screen.
+    setState(() => _signingOut = true);
+    try {
+      await ref.read(appLockProvider.notifier).requireUnlockAfterSignIn();
+      await (widget.signOut ??
+          () => signOutAndClearPhone(dataSource: SignedInData.current))();
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
   }
 
   @override
@@ -139,13 +215,25 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
       } else {
         if (!_appliedInitialState) {
           _appliedInitialState = true;
-          _locked = settings.enabled;
+          _locked =
+              settings.enabled &&
+              (!_justSignedIn || settings.unlockAfterSignIn);
+          _justSignedIn = false;
           if (_locked) _promptSoon();
         }
         if (_locked) {
+          final unsynced = _unsynced();
           cover = _LockScreen(
             isAuthenticating: _authenticating,
+            confirmingSignOut: _confirmingSignOut,
+            isSigningOut: _signingOut,
+            unsyncedWarning: unsyncedSignOutWarning(
+              pending: unsynced.pending,
+              failed: unsynced.failed,
+            ),
             onUnlock: _unlock,
+            onAskToSignOut: () => setState(() => _confirmingSignOut = true),
+            onCancelSignOut: () => setState(() => _confirmingSignOut = false),
             onSignOut: _signOut,
           );
         }
@@ -209,16 +297,106 @@ class _AppLockSplash extends StatelessWidget {
 class _LockScreen extends StatelessWidget {
   const _LockScreen({
     required this.isAuthenticating,
+    required this.confirmingSignOut,
+    required this.isSigningOut,
+    required this.unsyncedWarning,
     required this.onUnlock,
+    required this.onAskToSignOut,
+    required this.onCancelSignOut,
     required this.onSignOut,
   });
 
   final bool isAuthenticating;
+
+  /// Shows what signing out does, with Sign out and Cancel, in place of the
+  /// unlock button. (A dialog would open in the Navigator under the lock.)
+  final bool confirmingSignOut;
+  final bool isSigningOut;
+  final String? unsyncedWarning;
   final VoidCallback onUnlock;
+  final VoidCallback onAskToSignOut;
+  final VoidCallback onCancelSignOut;
   final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final mutedColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    final busy = isAuthenticating || isSigningOut;
+
+    final List<Widget> content;
+    if (confirmingSignOut) {
+      content = [
+        Text(
+          'Sign out?',
+          textAlign: TextAlign.center,
+          style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          [
+            ?unsyncedWarning,
+            'Your data on this phone is removed. After you sign in again, '
+                'Money Master still has to be unlocked with your fingerprint '
+                'or screen lock.',
+          ].join('\n\n'),
+          textAlign: TextAlign.center,
+          style: textTheme.bodyMedium?.copyWith(color: mutedColor),
+        ),
+        const SizedBox(height: 32),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.rose,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: busy ? null : onSignOut,
+            icon: const Icon(Icons.logout),
+            label: Text(isSigningOut ? 'Signing out...' : 'Sign out'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: busy ? null : onCancelSignOut,
+          child: const Text('Cancel'),
+        ),
+      ];
+    } else {
+      content = [
+        Text(
+          'Money Master is locked',
+          textAlign: TextAlign.center,
+          style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Unlock to see your balances and activity.',
+          textAlign: TextAlign.center,
+          style: textTheme.bodyMedium?.copyWith(color: mutedColor),
+        ),
+        const SizedBox(height: 32),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: busy ? null : onUnlock,
+            icon: isAuthenticating
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.fingerprint),
+            label: Text(isAuthenticating ? 'Checking...' : 'Unlock'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: busy ? null : onAskToSignOut,
+          child: const Text('Sign out instead'),
+        ),
+      ];
+    }
+
     return Theme(
       data: AppTheme.dark(),
       child: Scaffold(
@@ -227,7 +405,7 @@ class _LockScreen extends StatelessWidget {
             const Positioned.fill(child: AuroraBackground()),
             SafeArea(
               child: Center(
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 360),
@@ -261,46 +439,7 @@ class _LockScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 24),
-                        Text(
-                          'Money Master is locked',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w900),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Unlock to see your balances and activity.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                        const SizedBox(height: 32),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: isAuthenticating ? null : onUnlock,
-                            icon: isAuthenticating
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.fingerprint),
-                            label: Text(
-                              isAuthenticating ? 'Checking...' : 'Unlock',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextButton(
-                          onPressed: isAuthenticating ? null : onSignOut,
-                          child: const Text('Sign out instead'),
-                        ),
+                        ...content,
                       ],
                     ),
                   ),

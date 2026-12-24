@@ -82,4 +82,7 @@ class _FlakyKeyStore implements SecureKeyStore {
 
   @override
   Future<void> write(String key, String value) => _inner.write(key, value);
+
+  @override
+  Future<void> delete(String key) => _inner.delete(key);
 }

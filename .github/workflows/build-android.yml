@@ -23,6 +23,12 @@ concurrency:
 permissions:
   contents: read
 
+# Every action is pinned to a full commit SHA (its version in the comment):
+# a tag like @v2 can be moved to other code by whoever controls that
+# repository, and the release job hands these actions the signing key.
+# checkout runs with persist-credentials: false, so no later step finds the
+# job's GitHub token saved in .git/config.
+
 jobs:
   checks:
     name: Format, analyze, test
@@ -31,14 +37,16 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           cache: true
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('mobile/pubspec.lock') }}
@@ -46,6 +54,16 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      # TEMPORARY (fix/security-hardening): prints the formatter's patch as
+      # annotations, then commits it inside this run only, so analyze and
+      # test check formatted code. Remove before merging.
+      - name: Format patch (temporary)
+        run: |
+          dart format . > /dev/null
+          git diff -- '*.dart' > "$RUNNER_TEMP/format.patch"
+          bash tool/ci_notice.sh format "$RUNNER_TEMP/format.patch"
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam "format (CI only)" || true
 
       - name: Format check
         # Shows what the formatter would change, not only which files.
@@ -56,6 +74,16 @@ jobs:
 
       - name: Test
         run: flutter test
+
+      # TEMPORARY (fix/security-hardening): failure output as annotations.
+      - name: Failure output (temporary)
+        if: failure()
+        run: |
+          flutter analyze > "$RUNNER_TEMP/analyze.txt" 2>&1 || true
+          bash tool/ci_notice.sh analyze "$RUNNER_TEMP/analyze.txt"
+          flutter test --reporter expanded > "$RUNNER_TEMP/test.txt" 2>&1 || true
+          grep -v -E '^\s*$|package:flutter/|package:flutter_test/|package:test_api/|package:stack_trace/|dart:async' "$RUNNER_TEMP/test.txt" | grep -v -E '^[0-9]+:[0-9]+ \+[0-9]+.*: [^-]' > "$RUNNER_TEMP/test-short.txt" || true
+          bash tool/ci_notice.sh test "$RUNNER_TEMP/test-short.txt"
 
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
@@ -70,14 +98,16 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           cache: true
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('mobile/pubspec.lock') }}
@@ -95,7 +125,7 @@ jobs:
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: money-master-web-preview
           path: mobile/build/web
@@ -112,20 +142,22 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           cache: true
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('mobile/pubspec.lock') }}
           restore-keys: ${{ runner.os }}-pub-
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Install dependencies
         run: flutter pub get
@@ -140,25 +172,66 @@ jobs:
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-debug.apk | grep -i "certificate SHA-256 digest"
 
+      # TEMPORARY (fix/security-hardening): a release build (signed with the
+      # debug key, no secrets) runs the release-only checks, such as lint on
+      # the new backup rules, that main's release job would otherwise hit
+      # first. Remove before merging.
+      - name: Build release APK (temporary)
+        run: flutter build apk --release
+
+      # TEMPORARY: hands an APK to the publish dry run below.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-dry-run-apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+
+  # TEMPORARY (fix/security-hardening): checks that the publish job's pinned
+  # actions resolve and that an APK passes between jobs the way publish
+  # expects, without creating a release. Remove before merging.
+  publish-dry-run:
+    name: Publish dry run (temporary)
+    needs: android-check
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: publish-dry-run-apk
+          path: apk
+
+      - name: Show the downloaded APK
+        run: ls -l apk/app-release.apk
+
+      # Never runs; setting up the job still downloads the pinned action.
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        if: ${{ false }}
+        with:
+          tag_name: dry-run
+          files: apk/app-release.apk
+
+  # Builds, signs and checks the APK. Has the signing secrets but only read
+  # access to the repository; the release is published by the next job,
+  # which has write access but never sees the keystore.
   release:
-    name: Build and publish signed APK
+    name: Build signed APK
     needs: checks
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           cache: true
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('mobile/pubspec.lock') }}
@@ -166,27 +239,27 @@ jobs:
 
       # Pinned to v5, not v6: v6 moved caching into a closed-source component
       # whose separate Terms of Use are accepted by upgrading.
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Decode signing keystore
+      # The keystore goes to the runner's temp folder, outside the checkout,
+      # and both signing files are deleted as soon as the build is done, so
+      # the steps after it (and the actions' post steps) never find them.
+      - name: Write signing files
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
-
-      - name: Write key.properties
-        env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
-          storeFile=upload-keystore.jks
+          storeFile=$RUNNER_TEMP/upload-keystore.jks
           EOF
 
       - name: Build signed release APK
@@ -198,6 +271,13 @@ jobs:
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
             --dart-define=APP_BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+
+      - name: Delete signing files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/upload-keystore.jks" android/key.properties
+          # The Gradle daemon read the passwords; stop it.
+          (cd android && ./gradlew --stop) || true
 
       # Android only installs an update signed with the same key as the app
       # already installed, and otherwise just says "App not installed". Build
@@ -214,23 +294,36 @@ jobs:
             exit 1
           }
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: money-master-release-apk
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
 
-      # Published as a GitHub Release (not just a workflow artifact) so the
-      # app itself can find it: AppUpdateChecker polls the GitHub Releases
-      # API for a "build-N" tag newer than the running app's own build
-      # number, embedded above via APP_BUILD_NUMBER. This is what lets the
-      # app prompt "update available" instead of requiring a manual
-      # rebuild-and-reinstall every time - there's no $25 Play Store
-      # account behind this app, so this is the free equivalent.
+  # Published as a GitHub Release (not just a workflow artifact) so the
+  # app itself can find it: AppUpdateChecker polls the GitHub Releases
+  # API for a "build-N" tag newer than the running app's own build
+  # number, embedded above via APP_BUILD_NUMBER. This is what lets the
+  # app prompt "update available" instead of requiring a manual
+  # rebuild-and-reinstall every time - there's no $25 Play Store
+  # account behind this app, so this is the free equivalent.
+  publish:
+    name: Publish GitHub Release
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: money-master-release-apk
+          path: apk
+
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }}
           make_latest: true
-          files: mobile/build/app/outputs/flutter-apk/app-release.apk
+          files: apk/app-release.apk

@@ -297,6 +297,54 @@ void main() {
 
     expect(queue.pendingCount, 0);
   });
+
+  test('clear (signing out) deletes the queue, and a sync still running '
+      'cannot bring it back', () async {
+    final store = MemoryDashboardCacheStore();
+    final queue = OfflineMutationQueue(store: store, key: 'test-queue');
+    final first = queue.create('money_out', {'amount': 10});
+    final failed = queue.create('delete_transaction', {'id': 'gone'});
+    await queue.enqueue(failed);
+    await queue.drain(_FakeExecutor({failed.id: _deletedReference}));
+    expect(queue.failedCount, 1);
+    await queue.enqueue(first);
+    await queue.enqueue(queue.create('money_out', {'amount': 20}));
+
+    final sending = Completer<void>();
+    final executor = _BlockingExecutor(sending.future);
+    final drain = queue.drain(executor);
+    await Future<void>.delayed(Duration.zero);
+    expect(executor.started, [first.id]);
+
+    await queue.clear();
+    sending.complete();
+
+    expect(await drain, 0);
+    expect(executor.started, [first.id]);
+    expect(queue.pendingCount, 0);
+    expect(queue.failedCount, 0);
+    expect(await store.read('test-queue'), isNull);
+    expect(await store.read('test-queue.failed'), isNull);
+
+    final reopened = OfflineMutationQueue(store: store, key: 'test-queue');
+    await reopened.load();
+    expect(reopened.pendingCount, 0);
+    expect(reopened.failedCount, 0);
+  });
+}
+
+/// Starts each mutation and finishes it only when [_release] completes.
+class _BlockingExecutor implements IdempotentMoneyMutationExecutor {
+  _BlockingExecutor(this._release);
+
+  final Future<void> _release;
+  final List<String> started = [];
+
+  @override
+  Future<void> executeMutation(QueuedMoneyMutation mutation) async {
+    started.add(mutation.id);
+    await _release;
+  }
 }
 
 class _CallbackExecutor implements IdempotentMoneyMutationExecutor {
