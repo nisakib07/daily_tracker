@@ -7,6 +7,7 @@ import '../../core/formatters.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/money_repository.dart';
 import '../../data/offline_mutation_queue.dart';
+import '../../data/reconcile.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/app_dialogs.dart';
 import '../../shared/widgets/app_form_page.dart';
@@ -249,6 +250,11 @@ MutationDescription describeQueuedMutation(
     return parsed == null ? '' : formatMonth(parsed);
   }
 
+  // An account change that reconciles it: its note says so.
+  final reconcileDetail = mutation.kind == 'update_account'
+      ? _reconcileDetail(payload)
+      : '';
+
   return switch (mutation.kind) {
     'money_in' => MutationDescription(
       'Income ${money('amount')}',
@@ -273,6 +279,10 @@ MutationDescription describeQueuedMutation(
     'delete_person' => MutationDescription(
       'Delete person',
       person('person_id'),
+    ),
+    'update_account' when reconcileDetail.isNotEmpty => MutationDescription(
+      'Reconcile ${text('name')}',
+      join([reconcileDetail]),
     ),
     'update_account' => MutationDescription(
       'Update account',
@@ -333,6 +343,16 @@ MutationDescription describeQueuedMutation(
     'clear_budgets' => MutationDescription('Clear budgets', month('month')),
     _ => MutationDescription('Change', mutation.kind),
   };
+}
+
+/// "real balance ৳4,230 · -৳80" for a reconcile; empty for another account
+/// change.
+String _reconcileDetail(Map<String, dynamic> payload) {
+  final amount = _number(payload['adjustment_amount']);
+  final parts = reconcileNoteParts(payload['note']?.toString());
+  if (amount <= 0 || parts == null) return '';
+  final sign = payload['add_money'] == true ? '+' : '-';
+  return 'real balance ${parts.realBalance} · $sign${formatMoney(amount)}';
 }
 
 /// "starting balance ৳500" for a new account that has one.

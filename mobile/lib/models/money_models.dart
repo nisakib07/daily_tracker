@@ -191,6 +191,17 @@ class TransactionRecord {
   /// out of Money in/out, budgets and analytics.
   bool get isBalanceAdjustment => category == balanceAdjustmentCategory;
 
+  /// How the note of a reconcile adjustment starts, followed by the real
+  /// balance the user typed ("Reconciled to ৳4,230"). There's no column
+  /// for it, so the note is what tells it apart (see data/reconcile.dart).
+  static const reconcileNotePrefix = 'Reconciled to ';
+
+  /// A balance adjustment saved by reconciling the account with the
+  /// balance its bank or wallet app showed. Still a balance adjustment, so
+  /// still neither income nor spending.
+  bool get isReconcileAdjustment =>
+      isBalanceAdjustment && (note?.startsWith(reconcileNotePrefix) ?? false);
+
   /// Real income: what Money in, analytics and the health score count.
   bool get countsAsIncome => type == 'income' && !isBalanceAdjustment;
 

@@ -37,4 +37,32 @@ String? validateAmount(
   return null;
 }
 
+/// Like [parseAmount], but a minus sign in front is allowed, for a balance
+/// below ৳0 (a card you owe money on). Zero is fine.
+double? parseSignedAmount(String? text) {
+  final (:negative, :digits) = _splitSign(text);
+  final amount = parseAmount(digits);
+  if (amount == null) return null;
+  return negative && amount != 0 ? -amount : amount;
+}
+
+/// A form validator for a balance that may be below ৳0 or exactly ৳0, as
+/// read by [parseSignedAmount]. With [required] false an empty field is
+/// fine.
+String? validateSignedAmount(String? text, {bool required = true}) {
+  final (:negative, :digits) = _splitSign(text);
+  if (!negative && digits.isEmpty) return required ? 'Enter an amount' : null;
+  return validateAmount(digits, allowZero: true);
+}
+
+/// The sign typed in front (a hyphen or the minus sign some keyboards
+/// type) and the rest.
+({bool negative, String digits}) _splitSign(String? text) {
+  final cleaned = _clean(text);
+  if (cleaned.startsWith('-') || cleaned.startsWith('\u2212')) {
+    return (negative: true, digits: cleaned.substring(1));
+  }
+  return (negative: false, digits: cleaned);
+}
+
 String _clean(String? text) => (text ?? '').trim().replaceAll(_separators, '');

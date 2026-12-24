@@ -27,7 +27,21 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Save Changes'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.enterText(find.byType(TextFormField).at(1), '987654321');
+    // Matching a real balance (the section's first mode).
+    await tester.enterText(
+      find.byKey(const ValueKey('account-real-balance-field')),
+      '-987654321',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reconcile-preview')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('account-adjust-amount-field')),
+      '987654321',
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('New balance'), findsOneWidget);

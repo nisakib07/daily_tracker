@@ -457,7 +457,7 @@ void main() {
     );
     expect(account, findsOneWidget);
     expect(
-      tester.getSize(find.byTooltip('Edit account').first).height,
+      tester.getSize(find.byTooltip('Reconcile balance').first).height,
       greaterThanOrEqualTo(48),
     );
     expect(
