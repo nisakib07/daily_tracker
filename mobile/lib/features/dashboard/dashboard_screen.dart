@@ -15,6 +15,7 @@ import '../../data/budget_status.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/category_store.dart';
 import '../../data/money_repository.dart';
+import '../../data/reconcile.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/theme/transaction_colors.dart';
@@ -272,26 +273,46 @@ class _DashboardScreenState extends State<DashboardScreen>
     _refreshAfterMutation('Transaction saved');
   }
 
+  /// Opens an account's form; with [reconcile], ready to type the balance
+  /// its bank or wallet app shows.
   Future<void> _showAccountSheet(
     DashboardSnapshot snapshot,
-    AccountBalance accountBalance,
-  ) async {
+    AccountBalance accountBalance, {
+    bool reconcile = false,
+  }) async {
     final active = snapshot.activeAccountBalances;
+    final dataSource = widget.dataSource;
     final result = await showAccountEditSheet(
       context: context,
       accountBalance: accountBalance,
       isOnlyActiveAccount:
           active.length == 1 &&
           active.first.account.id == accountBalance.account.id,
-      dataSource: widget.dataSource,
+      dataSource: dataSource,
+      // The balance a real one is compared with follows what the app
+      // shows, so a refresh landing while the form is open is counted.
+      snapshots: dataSource is CachedMoneyDataSource
+          ? dataSource.snapshots
+          : null,
+      lastReconciledAt: lastReconciledAt(
+        snapshot.transactions,
+        accountBalance.account.id,
+      ),
+      startReconciling: reconcile,
     );
 
     if (!mounted || result == null) return;
     final name = accountBalance.account.name;
+    if (result == AccountEditResult.alreadyMatched) {
+      _showSnack('$name already matches. Nothing was saved.');
+      return;
+    }
     _refreshAfterMutation(switch (result) {
       AccountEditResult.saved => 'Account updated',
       AccountEditResult.archived => '$name archived',
       AccountEditResult.restored => '$name restored',
+      AccountEditResult.reconciled => '$name reconciled',
+      AccountEditResult.alreadyMatched => '$name already matches',
     });
   }
 
@@ -960,6 +981,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                                   onEditAccount: (item) {
                                     _showAccountSheet(data, item);
                                   },
+                                  onReconcileAccount: (item) {
+                                    _showAccountSheet(
+                                      data,
+                                      item,
+                                      reconcile: true,
+                                    );
+                                  },
                                   onAddAccount: () => _showAddAccount(data),
                                   onShowArchived: () {
                                     _showArchivedAccounts(data);
@@ -1545,6 +1573,7 @@ class _DashboardOverview extends StatelessWidget {
     required this.snapshot,
     required this.email,
     required this.onEditAccount,
+    required this.onReconcileAccount,
     required this.onAddAccount,
     required this.onShowArchived,
   });
@@ -1552,6 +1581,7 @@ class _DashboardOverview extends StatelessWidget {
   final DashboardSnapshot snapshot;
   final String? email;
   final ValueChanged<AccountBalance> onEditAccount;
+  final ValueChanged<AccountBalance> onReconcileAccount;
   final VoidCallback onAddAccount;
   final VoidCallback onShowArchived;
 
@@ -1579,6 +1609,7 @@ class _DashboardOverview extends StatelessWidget {
             _AccountGrid(
               accounts: shown,
               onEdit: onEditAccount,
+              onReconcile: onReconcileAccount,
               onAdd: onAddAccount,
             ),
             if (archived.isNotEmpty) ...[
@@ -1923,11 +1954,13 @@ class _AccountGrid extends StatelessWidget {
   const _AccountGrid({
     required this.accounts,
     required this.onEdit,
+    required this.onReconcile,
     required this.onAdd,
   });
 
   final List<AccountBalance> accounts;
   final ValueChanged<AccountBalance> onEdit;
+  final ValueChanged<AccountBalance> onReconcile;
   final VoidCallback onAdd;
 
   @override
@@ -1963,7 +1996,11 @@ class _AccountGrid extends StatelessWidget {
           itemBuilder: (context, index) {
             return FadeSlideIn(
               index: index,
-              child: _AccountCard(item: accounts[index], onEdit: onEdit),
+              child: _AccountCard(
+                item: accounts[index],
+                onEdit: onEdit,
+                onReconcile: onReconcile,
+              ),
             );
           },
         );
@@ -1973,10 +2010,18 @@ class _AccountGrid extends StatelessWidget {
 }
 
 class _AccountCard extends StatelessWidget {
-  const _AccountCard({required this.item, required this.onEdit});
+  const _AccountCard({
+    required this.item,
+    required this.onEdit,
+    required this.onReconcile,
+  });
 
   final AccountBalance item;
   final ValueChanged<AccountBalance> onEdit;
+
+  /// Opens the form ready to type the real balance (the card itself opens
+  /// it for editing).
+  final ValueChanged<AccountBalance> onReconcile;
 
   @override
   Widget build(BuildContext context) {
@@ -2067,9 +2112,12 @@ class _AccountCard extends StatelessWidget {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Edit account',
-                            onPressed: () => onEdit(item),
-                            icon: const Icon(Icons.more_horiz_rounded),
+                            key: ValueKey(
+                              'account-reconcile-${item.account.id}',
+                            ),
+                            tooltip: 'Reconcile balance',
+                            onPressed: () => onReconcile(item),
+                            icon: const Icon(Icons.fact_check_outlined),
                             style: IconButton.styleFrom(
                               minimumSize: const Size(48, 48),
                               foregroundColor: Theme.of(
@@ -3026,6 +3074,7 @@ class _ActivityTab extends StatelessWidget {
                         ) ...[
                           _TransactionTile(
                             transaction: group.items[index],
+                            accountName: _accountName,
                             onEdit: group.items[index].existsOnServer
                                 ? onEditTransaction
                                 : null,
@@ -5570,11 +5619,16 @@ List<_InvestmentCardData> _investmentCards(DashboardSnapshot snapshot) {
 class _TransactionTile extends StatelessWidget {
   const _TransactionTile({
     required this.transaction,
+    this.accountName,
     this.onEdit,
     this.onDelete,
   });
 
   final TransactionRecord transaction;
+
+  /// An account's name from its id, to title a reconcile ("Reconciled
+  /// bKash").
+  final String Function(String accountId)? accountName;
   final ValueChanged<TransactionRecord>? onEdit;
   final ValueChanged<TransactionRecord>? onDelete;
 
@@ -5582,6 +5636,9 @@ class _TransactionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = transactionColor(transaction);
     final amountText = transactionAmountText(transaction);
+    final reconcile = transaction.isReconcileAdjustment
+        ? reconcileNoteParts(transaction.note)
+        : null;
 
     final leading = Container(
       width: 38,
@@ -5590,25 +5647,44 @@ class _TransactionTile extends StatelessWidget {
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Icon(_iconFor(transaction.type), color: color, size: 20),
+      child: Icon(
+        reconcile != null
+            ? Icons.fact_check_outlined
+            : _iconFor(transaction.type),
+        color: color,
+        size: 20,
+      ),
     );
-    // The note ("Breakfast", "Rickshaw") is what people remember, so it
-    // leads and the category follows in the small line. Without a note the
-    // category is the title, as before.
-    final category = transaction.category ?? transaction.type;
-    var note = transaction.note?.trim() ?? '';
-    final labels = <String>[];
-    if (category == mimiCategory) {
-      // Mimi-time expenses keep what they were for at the start of the note
-      // ("Transport · Rickshaw"); show it like a category instead:
-      // Rickshaw over "Sep 28 | Transport | Mimi".
-      final parts = MimiTime.split(note);
-      if (parts.whatFor != null) labels.add(parts.whatFor!);
-      note = parts.note;
+    final String title;
+    final List<String> subtitleLabels;
+    if (reconcile != null) {
+      // "Reconciled bKash" over "Dec 24 | Real balance ৳4,230".
+      final accountId = transaction.toAccountId ?? transaction.fromAccountId;
+      final name = accountId == null ? '' : accountName?.call(accountId) ?? '';
+      title = name.isEmpty ? 'Reconciled' : 'Reconciled $name';
+      subtitleLabels = [
+        'Real balance ${reconcile.realBalance}',
+        ?reconcile.note,
+      ];
+    } else {
+      // The note ("Breakfast", "Rickshaw") is what people remember, so it
+      // leads and the category follows in the small line. Without a note
+      // the category is the title, as before.
+      final category = transaction.category ?? transaction.type;
+      var note = transaction.note?.trim() ?? '';
+      final labels = <String>[];
+      if (category == mimiCategory) {
+        // Mimi-time expenses keep what they were for at the start of the
+        // note ("Transport · Rickshaw"); show it like a category instead:
+        // Rickshaw over "Sep 28 | Transport | Mimi".
+        final parts = MimiTime.split(note);
+        if (parts.whatFor != null) labels.add(parts.whatFor!);
+        note = parts.note;
+      }
+      labels.add(category);
+      title = note.isEmpty ? labels.first : note;
+      subtitleLabels = labels.where((label) => label != title).toList();
     }
-    labels.add(category);
-    final title = note.isEmpty ? labels.first : note;
-    final subtitleLabels = labels.where((label) => label != title).toList();
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
