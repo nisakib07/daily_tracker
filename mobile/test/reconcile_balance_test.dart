@@ -98,10 +98,10 @@ void main() {
         reconcileNoteParts('Reconciled to \u09F34,230 \u00B7 Missed a fee'),
         (realBalance: '\u09F34,230', note: 'Missed a fee'),
       );
-      expect(
-        reconcileNoteParts('Reconciled to \u09F3920'),
-        (realBalance: '\u09F3920', note: null),
-      );
+      expect(reconcileNoteParts('Reconciled to \u09F3920'), (
+        realBalance: '\u09F3920',
+        note: null,
+      ));
       expect(reconcileNoteParts('Manual balance decrease'), isNull);
       expect(reconcileNoteParts(null), isNull);
     });
@@ -271,10 +271,7 @@ void main() {
 
       await tester.enterText(_realBalanceField, '1,120.50');
       await tester.pumpAndSettle();
-      expect(
-        _text(tester, 'reconcile-summary'),
-        '+\u09F3120.50 will be added',
-      );
+      expect(_text(tester, 'reconcile-summary'), '+\u09F3120.50 will be added');
       await _save(tester);
 
       expect(source.updates.single.amount, 120.5);
