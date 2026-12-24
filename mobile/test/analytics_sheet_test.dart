@@ -47,24 +47,26 @@ void main() {
     final workspaceSize = tester.getSize(
       find.byKey(const ValueKey('analytics-workspace')),
     );
-    final healthTopLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('analytics-health-card')),
-    );
-    final flowTopLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('analytics-flow-card')),
-    );
-    final categoryTopLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('analytics-category-card')),
-    );
-    final heatmapTopLeft = tester.getTopLeft(
-      find.byKey(const ValueKey('analytics-heatmap-card')),
-    );
+    Offset topLeftOf(String key) {
+      return tester.getTopLeft(find.byKey(ValueKey(key)));
+    }
+
+    final flowTopLeft = topLeftOf('analytics-flow-card');
+    final budgetTopLeft = topLeftOf('analytics-budget-card');
+    final categoryTopLeft = topLeftOf('analytics-category-card');
+    final heatmapTopLeft = topLeftOf('analytics-heatmap-card');
+    final healthTopLeft = topLeftOf('analytics-health-card');
+    final forecastTopLeft = topLeftOf('analytics-forecast-card');
 
     expect(workspaceSize.width, lessThanOrEqualTo(960));
-    expect(flowTopLeft.dx, greaterThan(healthTopLeft.dx));
-    expect(flowTopLeft.dy, closeTo(healthTopLeft.dy, 1));
+    expect(budgetTopLeft.dx, greaterThan(flowTopLeft.dx));
+    expect(budgetTopLeft.dy, closeTo(flowTopLeft.dy, 1));
     expect(heatmapTopLeft.dx, greaterThan(categoryTopLeft.dx));
     expect(heatmapTopLeft.dy, closeTo(categoryTopLeft.dy, 1));
+    expect(forecastTopLeft.dx, greaterThan(healthTopLeft.dx));
+    expect(forecastTopLeft.dy, closeTo(healthTopLeft.dy, 1));
+    // The month's cards come first; what doesn't follow the month is last.
+    expect(healthTopLeft.dy, greaterThan(heatmapTopLeft.dy));
     expect(tester.takeException(), isNull);
   });
 
@@ -184,15 +186,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.drag(
-      find.byKey(const ValueKey('analytics-scroll-view')),
-      const Offset(0, -2400),
-    );
-    await tester.pumpAndSettle();
-
     final todayKey = ValueKey(
       'heatmap-cell-${DateFormat('yyyy-MM-dd').format(_now)}',
     );
+    await tester.ensureVisible(find.byKey(todayKey));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(todayKey));
     await tester.pumpAndSettle();
 
@@ -228,12 +226,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.drag(
-      find.byKey(const ValueKey('analytics-scroll-view')),
-      const Offset(0, -2400),
-    );
-    await tester.pumpAndSettle();
-
     final firstOfMonth = DateTime(_now.year, _now.month, 1);
     final emptyKey = ValueKey(
       'heatmap-cell-${DateFormat('yyyy-MM-dd').format(firstOfMonth)}',
@@ -244,6 +236,8 @@ void main() {
       return;
     }
 
+    await tester.ensureVisible(find.byKey(emptyKey));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(emptyKey));
     await tester.pumpAndSettle();
 
