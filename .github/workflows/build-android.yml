@@ -65,18 +65,6 @@ jobs:
       - name: Test
         run: flutter test
 
-      - name: TEMP failure details
-        if: failure()
-        run: |
-          {
-            echo "== format"; dart format . > /dev/null; git diff -- '*.dart'; git checkout -- .
-            echo "== analyze"; flutter analyze 2>&1 | tail -n 60
-            echo "== test"; flutter test --reporter expanded 2>&1 | awk '!/^[0-9][0-9]:[0-9][0-9] \+[0-9]+/ || /\[E\]/' | tail -n 1500
-          } > /tmp/out.txt 2>&1 || true
-          gzip -9 -c /tmp/out.txt | base64 -w0 > /tmp/out.b64
-          split -b 3800 -d /tmp/out.b64 /tmp/chunk_
-          n=0; for f in /tmp/chunk_*; do n=$((n+1)); [ $n -gt 10 ] && break; echo "::notice title=dbg$n::$(cat $f)"; done
-
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
   # of the web app are made here and served locally with
