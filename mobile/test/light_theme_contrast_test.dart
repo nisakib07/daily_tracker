@@ -71,10 +71,7 @@ void main() {
         Color(0xFF162447),
         Color(0xFF0D1220),
       ]);
-      expect(dark.headerGradient, const [
-        Color(0xFF162447),
-        Color(0xFF0D1220),
-      ]);
+      expect(dark.headerGradient, const [Color(0xFF162447), Color(0xFF0D1220)]);
     });
 
     test('matches the AppTheme neon tokens', () {

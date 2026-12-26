@@ -96,13 +96,13 @@ jobs:
           done
 
       - name: Report tests (temporary)
-        if: failure()
+        if: always()
         shell: bash
         run: |
           set +e
           r="$RUNNER_TEMP/test.txt"
           flutter test --reporter expanded 2>&1 \
-            | awk '!/^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?: /' \
+            | awk '!/^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?: / || /(All tests passed|Some tests failed|tests? (passed|failed))/' \
             | grep -v -E '^(package:(flutter|flutter_test|test_api|stack_trace|fake_async|matcher)/|dart:)' \
             | head -n 6000 > "$r"
           gzip -9 -c "$r" | base64 -w0 > "$r.b64"

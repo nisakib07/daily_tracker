@@ -141,10 +141,7 @@ void main() {
         await _setSize(tester, size);
         await tester.pumpWidget(
           ProviderScope(
-            child: MaterialApp(
-              theme: AppTheme.light(),
-              home: screen.value(),
-            ),
+            child: MaterialApp(theme: AppTheme.light(), home: screen.value()),
           ),
         );
         await tester.pumpAndSettle();
