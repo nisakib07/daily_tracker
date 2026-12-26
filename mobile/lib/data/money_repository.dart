@@ -198,52 +198,31 @@ class DashboardSnapshot {
     };
   }
 
-  List<AccountBalance> get accountBalances {
-    final remoteBalances = serverSummary?.accountBalances;
-    final balances = accounts.map((account) {
-      final balance =
-          remoteBalances?[account.id] ??
-          transactions.fold<double>(0, (total, transaction) {
-            var next = total;
-            if (transaction.toAccountId == account.id) {
-              next += transaction.amount;
-            }
-            if (transaction.fromAccountId == account.id) {
-              next -= transaction.amount;
-            }
-            return next;
-          });
-      return AccountBalance(account: account, balance: balance);
-    }).toList();
-
-    balances.sort((a, b) {
-      final order = {'cash': 0, 'wallet': 1, 'card': 2, 'bank': 3};
-      return (order[a.account.type] ?? 99).compareTo(
-        order[b.account.type] ?? 99,
-      );
-    });
-
-    return balances;
-  }
+  /// Each account with its balance: the server's when the summary has it,
+  /// else to-account amounts minus from-account amounts. Worked out once
+  /// per snapshot (see [_SnapshotFigures]); each call gets its own list.
+  List<AccountBalance> get accountBalances => [..._figures.accountBalances];
 
   /// The accounts on the dashboard: all but the archived ones. An archived
   /// account that holds money again (an old entry was edited) stays shown,
   /// so the cards always add up to the total balance.
   List<AccountBalance> get shownAccountBalances {
-    return accountBalances.where((item) {
+    return _figures.accountBalances.where((item) {
       return !item.account.archived || item.balance.abs() >= 0.005;
     }).toList();
   }
 
   /// The accounts a new entry can use: those not archived.
   List<AccountBalance> get activeAccountBalances {
-    return accountBalances.where((item) => !item.account.archived).toList();
+    return _figures.accountBalances
+        .where((item) => !item.account.archived)
+        .toList();
   }
 
   /// The accounts an edit of [transaction] can use: the active ones, and an
   /// archived one it already uses.
   List<AccountBalance> accountsForEditing(TransactionRecord transaction) {
-    return accountBalances.where((item) {
+    return _figures.accountBalances.where((item) {
       final id = item.account.id;
       return !item.account.archived ||
           id == transaction.fromAccountId ||
@@ -251,9 +230,10 @@ class DashboardSnapshot {
     }).toList();
   }
 
-  double get totalBalance {
-    return accountBalances.fold(0, (total, item) => total + item.balance);
-  }
+  double get totalBalance => _figures.totalBalance;
+
+  _SnapshotFigures get _figures =>
+      _snapshotFigures[this] ??= _SnapshotFigures(this);
 
   /// The closed investment that [transaction] closed, when it's the latest
   /// return of a closed investment (which return closed it isn't stored,
@@ -292,12 +272,29 @@ class DashboardSnapshot {
   // anyway. The summary's account balances don't depend on time zone and
   // are still used. Balance adjustments aren't income or spending, so
   // they're left out (they still count in account balances).
-  double get monthIncome => _monthlyTotal((item) => item.countsAsIncome);
+  double get monthIncome => _thisMonth().income;
 
-  double get monthExpense => _monthlyTotal((item) => item.countsAsExpense);
+  double get monthExpense => _thisMonth().expense;
 
-  double _monthlyTotal(bool Function(TransactionRecord item) counts) {
+  /// This month's income and spending, kept per month so a rebuild doesn't
+  /// sum the history again (the month is read from the clock each time).
+  ({double income, double expense}) _thisMonth() {
     final now = DateTime.now();
+    final key = now.year * 12 + now.month;
+    final kept = _figures.months[key];
+    if (kept != null) return kept;
+    final totals = (
+      income: _monthlyTotal(now, (item) => item.countsAsIncome),
+      expense: _monthlyTotal(now, (item) => item.countsAsExpense),
+    );
+    _figures.months[key] = totals;
+    return totals;
+  }
+
+  double _monthlyTotal(
+    DateTime now,
+    bool Function(TransactionRecord item) counts,
+  ) {
     return transactions
         .where((transaction) {
           final date = transaction.displayDate;
@@ -312,13 +309,101 @@ class DashboardSnapshot {
     return transactions.take(12).toList();
   }
 
-  List<LedgerEntry> get ledgerEntries {
-    final entries = people
+  /// Everyone with an open balance, largest first. Worked out once per
+  /// snapshot (see [_SnapshotFigures]); each call gets its own list.
+  List<LedgerEntry> get ledgerEntries => [..._figures.ledgerEntries];
+
+  double get totalToReceive => _figures.totalToReceive;
+
+  double get totalToPay => _figures.totalToPay;
+}
+
+/// The figures of each [DashboardSnapshot], made the first time one is
+/// asked for. A snapshot never changes once made (a refresh or a pending
+/// change makes a new one), so they never go stale.
+final Expando<_SnapshotFigures> _snapshotFigures = Expando(
+  'DashboardSnapshot figures',
+);
+
+/// A snapshot's account balances and ledger, each from one pass over the
+/// transactions. The dashboard asks for them several times a frame, and
+/// each ask used to go through the whole history again, once per account
+/// and once per person. The sums are the same: each account's and each
+/// person's transactions are added in the same order as before.
+class _SnapshotFigures {
+  factory _SnapshotFigures(DashboardSnapshot snapshot) {
+    final balances = _accountBalancesOf(snapshot);
+    final entries = _ledgerEntriesOf(snapshot);
+    return _SnapshotFigures._(
+      accountBalances: balances,
+      totalBalance: balances.fold(0, (total, item) => total + item.balance),
+      ledgerEntries: entries,
+      totalToReceive: entries.fold(
+        0,
+        (total, entry) =>
+            entry.netBalance > 0 ? total + entry.netBalance : total,
+      ),
+      totalToPay: entries.fold(
+        0,
+        (total, entry) =>
+            entry.netBalance < 0 ? total + entry.netBalance.abs() : total,
+      ),
+    );
+  }
+
+  _SnapshotFigures._({
+    required this.accountBalances,
+    required this.totalBalance,
+    required this.ledgerEntries,
+    required this.totalToReceive,
+    required this.totalToPay,
+  });
+
+  final List<AccountBalance> accountBalances;
+  final double totalBalance;
+  final List<LedgerEntry> ledgerEntries;
+  final double totalToReceive;
+  final double totalToPay;
+
+  /// This month's income and spending by `year * 12 + month`.
+  final Map<int, ({double income, double expense})> months = {};
+
+  static List<AccountBalance> _accountBalancesOf(DashboardSnapshot snapshot) {
+    final remoteBalances = snapshot.serverSummary?.accountBalances;
+    final sums = <String, double>{};
+    for (final transaction in snapshot.transactions) {
+      final to = transaction.toAccountId;
+      if (to != null) sums[to] = (sums[to] ?? 0.0) + transaction.amount;
+      final from = transaction.fromAccountId;
+      if (from != null) sums[from] = (sums[from] ?? 0.0) - transaction.amount;
+    }
+
+    final balances = snapshot.accounts.map((account) {
+      final balance = remoteBalances?[account.id] ?? sums[account.id] ?? 0.0;
+      return AccountBalance(account: account, balance: balance);
+    }).toList();
+
+    balances.sort((a, b) {
+      final order = {'cash': 0, 'wallet': 1, 'card': 2, 'bank': 3};
+      return (order[a.account.type] ?? 99).compareTo(
+        order[b.account.type] ?? 99,
+      );
+    });
+
+    return List.unmodifiable(balances);
+  }
+
+  static List<LedgerEntry> _ledgerEntriesOf(DashboardSnapshot snapshot) {
+    final byPerson = <String, List<TransactionRecord>>{};
+    for (final transaction in snapshot.transactions) {
+      final personId = transaction.personId;
+      if (personId != null) (byPerson[personId] ??= []).add(transaction);
+    }
+
+    final entries = snapshot.people
         .map((person) {
           final position = LoanPosition.from(
-            transactions.where(
-              (transaction) => transaction.personId == person.id,
-            ),
+            byPerson[person.id] ?? const <TransactionRecord>[],
           );
           return LedgerEntry(
             person: person,
@@ -341,22 +426,7 @@ class DashboardSnapshot {
       return bTime.compareTo(aTime);
     });
 
-    return entries;
-  }
-
-  double get totalToReceive {
-    return ledgerEntries.fold(
-      0,
-      (total, entry) => entry.netBalance > 0 ? total + entry.netBalance : total,
-    );
-  }
-
-  double get totalToPay {
-    return ledgerEntries.fold(
-      0,
-      (total, entry) =>
-          entry.netBalance < 0 ? total + entry.netBalance.abs() : total,
-    );
+    return List.unmodifiable(entries);
   }
 }
 

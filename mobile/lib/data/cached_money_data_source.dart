@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import '../core/date_times.dart';
 import 'backup_restore.dart';
@@ -10,6 +9,7 @@ import 'offline_mutation_queue.dart';
 import 'pending_mutations.dart';
 import 'recurring.dart';
 import 'secure_cache_store.dart';
+import 'stored_snapshot.dart';
 
 /// Keeps the last dashboard snapshot available while Supabase is contacted
 /// only for the initial load, stale-data revalidation, or after a mutation.
@@ -56,6 +56,11 @@ class CachedMoneyDataSource
   bool _needsRemoteRefresh = false;
   bool _closed = false;
   Future<void>? _saving;
+
+  /// The fingerprint of the snapshot stored on this phone (see
+  /// [encodeStoredSnapshot]), so a refresh that brings nothing new doesn't
+  /// encrypt and write the whole history again. Null while unknown.
+  String? _storedFingerprint;
   bool _lastMutationQueued = false;
   int _statusRevision = 0;
 
@@ -87,8 +92,7 @@ class CachedMoneyDataSource
   /// don't exist anywhere else yet and have no real ids.
   Future<({DashboardSnapshot snapshot, DateTime? syncedAt, bool fresh})>
   snapshotForExport() async {
-    await _hydrate();
-    await _mutationQueue.load();
+    await Future.wait<void>([_hydrate(), _mutationQueue.load()]);
     // Falls back to the last synced copy when offline; throws only when
     // there is none.
     await refresh();
@@ -198,11 +202,14 @@ class CachedMoneyDataSource
 
   @override
   Future<DashboardSnapshot> fetchDashboard() async {
-    await _hydrate();
-    // A queue that can't be read right now is tried again on the next
-    // call; the data on the server can still be shown meanwhile.
-    final queueLoaded = await _tryLoadQueue();
-    if (queueLoaded) _drainQueueInBackground();
+    // The saved snapshot and the offline queue are both read from this
+    // phone's storage and decrypted, and neither needs the other, so they
+    // are read together. A queue that can't be read right now is tried
+    // again on the next call; the data on the server can still be shown
+    // meanwhile.
+    final queueLoaded = _tryLoadQueue();
+    await Future.wait<void>([_hydrate(), queueLoaded]);
+    if (await queueLoaded) _drainQueueInBackground();
 
     final cached = _snapshot;
     if (cached != null) {
@@ -264,10 +271,12 @@ class CachedMoneyDataSource
       // already out of date: the next fetchDashboard downloads again.
       _needsRemoteRefresh = _saveCount > savesIncluded;
       if (_closed) return _withPending(fresh);
-      await _persist(fresh);
+      // Shown first: saving it on this phone (encoded and encrypted on a
+      // background isolate) needn't hold up the screen.
       _notifyStatus();
       final shown = _withPending(fresh);
-      if (!_closed) _snapshotChanges.add(shown);
+      _snapshotChanges.add(shown);
+      await _persist(fresh);
       return shown;
     } catch (error) {
       _lastSyncError = error;
@@ -339,48 +348,104 @@ class CachedMoneyDataSource
     return _hydrateFuture ??= _readPersistedSnapshot();
   }
 
+  /// Loads the snapshot saved on this phone, decrypted and decoded on a
+  /// background isolate when the store can.
   Future<void> _readPersistedSnapshot() async {
     try {
-      final raw = await _cacheStore.read(_prefsKey);
-      if (raw == null || raw.isEmpty) return;
+      final store = _cacheStore;
+      final StoredSnapshot? stored;
+      if (store is BackgroundCacheStore) {
+        stored = await store.readInBackground<StoredSnapshot?>(
+          _prefsKey,
+          decodeStoredSnapshot,
+        );
+      } else {
+        final raw = await store.read(_prefsKey);
+        stored = raw == null ? null : decodeStoredSnapshot(raw);
+      }
+      if (stored == null) return;
 
-      final envelope = jsonDecode(raw);
-      if (envelope is! Map) return;
-      if (envelope['version'] != 1 || envelope['snapshot'] is! Map) return;
-
-      _snapshot = DashboardSnapshot.fromJson(
-        Map<String, dynamic>.from(envelope['snapshot'] as Map),
-      );
-      _lastSyncedAt = DateTime.tryParse(envelope['saved_at']?.toString() ?? '');
+      _snapshot = stored.snapshot;
+      _lastSyncedAt = stored.savedAt;
+      _storedFingerprint = stored.fingerprint;
     } catch (_) {
       // A corrupt cache should never prevent a fresh sign-in from loading.
       _snapshot = null;
       _lastSyncedAt = null;
+      _storedFingerprint = null;
+      return;
+    }
+
+    // A later refresh that found nothing new saved only its time.
+    try {
+      final checked = DateTime.tryParse(
+        await _cacheStore.read(_checkedKey) ?? '',
+      );
+      final saved = _lastSyncedAt;
+      if (checked != null && (saved == null || checked.isAfter(saved))) {
+        _lastSyncedAt = checked;
+      }
+    } catch (_) {
+      // The time the snapshot itself was saved is used instead.
     }
   }
 
+  /// Saves [snapshot] on this phone. Only a refresh saves, and refreshes
+  /// run one at a time, so saves never overlap.
   Future<void> _persist(DashboardSnapshot snapshot) {
-    final saving = _saving = () async {
-      try {
-        await _cacheStore.write(
-          _prefsKey,
-          jsonEncode({
-            'version': 1,
-            'saved_at': _lastSyncedAt?.toIso8601String(),
-            'snapshot': snapshot.toJson(),
-          }),
-        );
-      } catch (_) {
-        // Persistence is an optimization; a storage failure must not fail
-        // CRUD.
-      }
-    }();
+    final saving = _saving = _writeSnapshot(snapshot, _lastSyncedAt);
     return saving.whenComplete(() {
       if (identical(_saving, saving)) _saving = null;
     });
   }
 
+  /// Encodes and encrypts [snapshot] (on a background isolate when the
+  /// store can) and stores it, unless it's the snapshot already stored:
+  /// then only the time it was checked against the server is stored.
+  Future<void> _writeSnapshot(
+    DashboardSnapshot snapshot,
+    DateTime? savedAt,
+  ) async {
+    try {
+      final store = _cacheStore;
+      final previous = _storedFingerprint;
+      final job = StoredSnapshotJob(
+        snapshot: snapshot,
+        savedAt: savedAt,
+        storedFingerprint: previous,
+      );
+      final String fingerprint;
+      if (store is BackgroundCacheStore) {
+        fingerprint = await store.writeInBackground(
+          _prefsKey,
+          job,
+          encodeStoredSnapshot,
+        );
+      } else {
+        final encoding = encodeStoredSnapshot(job);
+        final text = encoding.text;
+        if (text != null) await store.write(_prefsKey, text);
+        fingerprint = encoding.result;
+      }
+      _storedFingerprint = fingerprint;
+
+      // Nothing new: only the time it was checked moves on. (A snapshot
+      // that was written carries its own time, the later one, which wins
+      // when they're read back.)
+      if (fingerprint == previous && savedAt != null) {
+        await store.write(_checkedKey, savedAt.toIso8601String());
+      }
+    } catch (_) {
+      // Persistence is an optimization; a storage failure must not fail
+      // CRUD.
+    }
+  }
+
   String get _prefsKey => 'money_master.dashboard_cache.$cacheKey';
+
+  /// When the stored snapshot was last found to match the server, if that
+  /// was after it was saved.
+  String get _checkedKey => '$_prefsKey.checked_at';
 
   Future<void> _mutate({
     required String kind,
@@ -885,7 +950,9 @@ class CachedMoneyDataSource
     final saving = _saving;
     if (saving != null) await saving;
     await _cacheStore.delete(_prefsKey);
+    await _cacheStore.delete(_checkedKey);
     _snapshot = null;
+    _storedFingerprint = null;
     _savedSinceFetch.clear();
   }
 }

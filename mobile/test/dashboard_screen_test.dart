@@ -183,10 +183,11 @@ void main() {
       find.descendant(of: activityModes, matching: find.text('All')),
       findsNothing,
     );
-    await _scrollTo(tester, find.byType(Dismissible).first);
-    final transactionSwipe = tester.widget<Dismissible>(
-      find.byType(Dismissible).first,
-    );
+    // Rows are built as they come near the screen, so this one is found by
+    // its key while scrolling to it.
+    final firstRow = find.byKey(const ValueKey('transaction-swipe-income-1'));
+    await _scrollTo(tester, firstRow);
+    final transactionSwipe = tester.widget<Dismissible>(firstRow);
     expect(transactionSwipe.direction, DismissDirection.horizontal);
     expect(tester.takeException(), isNull);
     await tester.fling(
@@ -211,7 +212,7 @@ void main() {
     expect(find.text('Investment Portfolio'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.fling(find.byType(ListView), const Offset(0, -900), 1000);
+    await tester.fling(_dashboardScrollable(), const Offset(0, -900), 1000);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
