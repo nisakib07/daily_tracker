@@ -1430,10 +1430,8 @@ class _DashboardScreenState extends State<DashboardScreen>
       ],
       ValueListenableBuilder<bool>(
         valueListenable: MimiTime.instance.enabled,
-        builder: (context, on, _) => _MimiTimeToggle(
-          on: on,
-          onChanged: MimiTime.instance.setEnabled,
-        ),
+        builder: (context, on, _) =>
+            _MimiTimeToggle(on: on, onChanged: MimiTime.instance.setEnabled),
       ),
       const SizedBox(height: 12),
       _DashboardOverview(
