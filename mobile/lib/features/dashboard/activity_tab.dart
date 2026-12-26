@@ -1,67 +1,30 @@
 part of 'dashboard_screen.dart';
 
+/// The Activity tab, as slivers: its controls, then a group per day (per
+/// month in a search) whose rows are built only as they're scrolled near.
 class _ActivityTab extends StatelessWidget {
   const _ActivityTab({
     required this.snapshot,
-    required this.mode,
-    required this.selectedDay,
-    required this.selectedMonth,
-    required this.typeFilter,
-    required this.accountFilter,
-    required this.searchController,
-    required this.searchQuery,
-    required this.visibleLimit,
-    required this.onLoadMore,
-    required this.onModeChanged,
-    required this.onPreviousDay,
-    required this.onNextDay,
-    required this.onPickDay,
-    required this.onToday,
-    required this.onPreviousMonth,
-    required this.onNextMonth,
-    required this.onPickMonth,
-    required this.onTypeFilterChanged,
-    required this.onAccountFilterChanged,
-    required this.onSearchChanged,
-    required this.onClearSearch,
-    required this.onEditTransaction,
-    required this.onDeleteTransaction,
+    required this.view,
+    required this.actions,
   });
 
   final DashboardSnapshot snapshot;
-  final ActivityMode mode;
-  final DateTime selectedDay;
-  final DateTime selectedMonth;
-  final String typeFilter;
-  final String accountFilter;
-  final TextEditingController searchController;
-  final String searchQuery;
-  final int visibleLimit;
-  final VoidCallback onLoadMore;
-  final ValueChanged<ActivityMode> onModeChanged;
-  final VoidCallback onPreviousDay;
-  final VoidCallback onNextDay;
-  final VoidCallback onPickDay;
-  final VoidCallback onToday;
-  final VoidCallback onPreviousMonth;
-  final VoidCallback onNextMonth;
-  final VoidCallback onPickMonth;
-  final ValueChanged<String> onTypeFilterChanged;
-  final ValueChanged<String> onAccountFilterChanged;
-  final ValueChanged<String> onSearchChanged;
-  final VoidCallback onClearSearch;
-  final ValueChanged<TransactionRecord> onEditTransaction;
-  final ValueChanged<TransactionRecord> onDeleteTransaction;
+  final _ActivityView view;
+  final _ActivityActions actions;
 
   @override
   Widget build(BuildContext context) {
     final effectiveAccountFilter =
-        snapshot.accounts.any((account) => account.id == accountFilter)
-        ? accountFilter
+        snapshot.accounts.any((account) => account.id == view.accountFilter)
+        ? view.accountFilter
         : 'all';
-    final hasSearchQuery = searchQuery.trim().isNotEmpty;
+    final query = view.searchQuery.trim().toLowerCase();
+    final terms = query.split(RegExp(r'\s+')).where((term) => term.isNotEmpty);
+    final hasSearchQuery = query.isNotEmpty;
     final hasAccountFilter = effectiveAccountFilter != 'all';
     final hasRefinement = hasSearchQuery || hasAccountFilter;
+    final search = _ActivitySearchIndex.of(snapshot);
     const periodLabel = 'this period';
     // The cash flow card always covers the selected day or month.
     final periodFiltered = snapshot.transactions.where((transaction) {
@@ -76,286 +39,79 @@ class _ActivityTab extends StatelessWidget {
       return hasSearchQuery &&
           _matchesTypeFilter(transaction) &&
           _matchesAccountFilter(transaction, effectiveAccountFilter) &&
-          _matchesSearch(transaction);
+          terms.every(search.textOf(transaction).contains);
     }).toList();
     final allFiltered = hasSearchQuery ? searchMatches : periodFiltered;
-    final filtered = allFiltered.take(visibleLimit).toList();
+    final filtered = allFiltered.take(view.visibleLimit).toList();
     final hasMore = filtered.length < allFiltered.length;
     final groups = _groupTransactions(filtered, byMonth: hasSearchQuery);
-    // The Income/Expense chips still list balance adjustments (they move
-    // balances), but the totals leave them out: they aren't money earned or
-    // spent.
-    final moneyIn = _moneyIn(periodFiltered);
-    final moneyOut = _moneyOut(periodFiltered);
-    final periodTitle = switch (mode) {
+    final periodTitle = switch (view.mode) {
       ActivityMode.daily =>
-        _isSameDay(selectedDay, DateTime.now())
+        _isSameDay(view.selectedDay, DateTime.now())
             ? "Today's Activity"
-            : 'Activity on ${DateFormat('MMM d').format(selectedDay)}',
-      ActivityMode.monthly => 'Activity in ${formatMonth(selectedMonth)}',
+            : 'Activity on ${DateFormat('MMM d').format(view.selectedDay)}',
+      ActivityMode.monthly => 'Activity in ${formatMonth(view.selectedMonth)}',
     };
-    final title = hasSearchQuery ? 'Search results' : periodTitle;
+    final countLabel = hasRefinement
+        ? '${allFiltered.length} match${allFiltered.length == 1 ? '' : 'es'}'
+        : hasMore
+        ? '${filtered.length} of ${allFiltered.length}'
+        : '${allFiltered.length}';
     final emptyText = hasSearchQuery
         ? 'Nothing in your history matches this search.'
         : hasRefinement
         ? 'No transaction matches the selected filters in $periodLabel.'
         : 'Transactions matching $periodLabel will show here.';
+    final older = allFiltered.length - filtered.length;
+    final showMatches = hasSearchQuery && allFiltered.isNotEmpty;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Card(
-          elevation: 10,
-          shadowColor: AppTheme.neonCyan.withValues(alpha: 0.3),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Cash flow',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                    ),
-                    SizedBox(
-                      width: 210,
-                      child: _ActivityModeSwitcher(
-                        mode: mode,
-                        onChanged: onModeChanged,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                _ActivityPeriodNavigator(
-                  mode: mode,
-                  selectedDay: selectedDay,
-                  selectedMonth: selectedMonth,
-                  onPreviousDay: onPreviousDay,
-                  onNextDay: onNextDay,
-                  onPickDay: onPickDay,
-                  onToday: onToday,
-                  onPreviousMonth: onPreviousMonth,
-                  onNextMonth: onNextMonth,
-                  onPickMonth: onPickMonth,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _ActivitySummaryCard(
-                        key: const ValueKey('activity-money-in'),
-                        label: 'Money in',
-                        value: '+${formatMoney(moneyIn)}',
-                        color: AppTheme.neonEmerald,
-                        icon: Icons.south_west,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _ActivitySummaryCard(
-                        key: const ValueKey('activity-money-out'),
-                        label: 'Money out',
-                        value: '-${formatMoney(moneyOut)}',
-                        color: AppTheme.neonRose,
-                        icon: Icons.north_east,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: _ActivityControls(
+            accounts: snapshot.accounts,
+            view: view,
+            actions: actions,
+            accountFilter: effectiveAccountFilter,
+            // The Income/Expense chips still list balance adjustments (they
+            // move balances), but the totals leave them out: they aren't
+            // money earned or spent.
+            moneyIn: _moneyIn(periodFiltered),
+            moneyOut: _moneyOut(periodFiltered),
+            title: hasSearchQuery ? 'Search results' : periodTitle,
+            countLabel: countLabel,
+            matches: showMatches ? searchMatches : null,
           ),
         ),
-        const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final sideBySide = constraints.maxWidth >= 620;
-            final search = _ActivitySearchField(
-                  controller: searchController,
-                  query: searchQuery,
-                  onChanged: onSearchChanged,
-                  onClear: onClearSearch,
-                ),
-                account = _ActivityAccountFilter(
-                  accounts: snapshot.accounts,
-                  value: effectiveAccountFilter,
-                  onChanged: onAccountFilterChanged,
-                );
-
-            if (sideBySide) {
-              return Row(
-                children: [
-                  Expanded(flex: 3, child: search),
-                  const SizedBox(width: 10),
-                  Expanded(flex: 2, child: account),
-                ],
-              );
-            }
-
-            return Column(
-              children: [search, const SizedBox(height: 10), account],
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 7, right: 10),
-              child: Text(
-                'Show',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _FilterChipButton(
-                    label: 'All',
-                    value: 'all',
-                    activeValue: typeFilter,
-                    onChanged: onTypeFilterChanged,
-                  ),
-                  _FilterChipButton(
-                    label: 'Income',
-                    value: 'income',
-                    activeValue: typeFilter,
-                    color: AppTheme.neonEmerald,
-                    onChanged: onTypeFilterChanged,
-                  ),
-                  _FilterChipButton(
-                    label: 'Expense',
-                    value: 'expense',
-                    activeValue: typeFilter,
-                    color: AppTheme.neonRose,
-                    onChanged: onTypeFilterChanged,
-                  ),
-                  _FilterChipButton(
-                    label: 'Transfer',
-                    value: 'transfer',
-                    activeValue: typeFilter,
-                    color: AppTheme.neonCyan,
-                    onChanged: onTypeFilterChanged,
-                  ),
-                  _FilterChipButton(
-                    label: 'Loans',
-                    value: 'loans',
-                    activeValue: typeFilter,
-                    color: AppTheme.neonAmber,
-                    onChanged: onTypeFilterChanged,
-                  ),
-                  _FilterChipButton(
-                    label: 'Investments',
-                    value: 'investments',
-                    activeValue: typeFilter,
-                    color: AppTheme.neonViolet,
-                    onChanged: onTypeFilterChanged,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        _SectionTitle(
-          title: title,
-          actionLabel: hasRefinement
-              ? '${allFiltered.length} match${allFiltered.length == 1 ? '' : 'es'}'
-              : hasMore
-              ? '${filtered.length} of ${allFiltered.length}'
-              : '${allFiltered.length}',
-        ),
-        const SizedBox(height: 10),
-        if (hasSearchQuery && allFiltered.isNotEmpty) ...[
-          Row(
-            children: [
-              Expanded(
-                child: _ActivitySummaryCard(
-                  key: const ValueKey('activity-search-money-in'),
-                  label: 'Matches in',
-                  value: '+${formatMoney(_moneyIn(searchMatches))}',
-                  color: AppTheme.neonEmerald,
-                  icon: Icons.south_west,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ActivitySummaryCard(
-                  key: const ValueKey('activity-search-money-out'),
-                  label: 'Matches out',
-                  value: '-${formatMoney(_moneyOut(searchMatches))}',
-                  color: AppTheme.neonRose,
-                  icon: Icons.north_east,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-        ],
         if (allFiltered.isEmpty)
-          _EmptyCard(
-            icon: Icons.receipt_long_outlined,
-            title: 'No activity found',
-            subtitle: emptyText,
+          SliverToBoxAdapter(
+            child: _EmptyCard(
+              icon: Icons.receipt_long_outlined,
+              title: 'No activity found',
+              subtitle: emptyText,
+            ),
           )
         else
-          ...groups.map(
-            (group) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ActivityGroupHeader(group: group),
-                  const SizedBox(height: 8),
-                  Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        for (
-                          var index = 0;
-                          index < group.items.length;
-                          index++
-                        ) ...[
-                          _TransactionTile(
-                            transaction: group.items[index],
-                            accountName: _accountName,
-                            onEdit: group.items[index].existsOnServer
-                                ? onEditTransaction
-                                : null,
-                            onDelete: group.items[index].existsOnServer
-                                ? onDeleteTransaction
-                                : null,
-                          ),
-                          if (index < group.items.length - 1)
-                            const Divider(height: 1, indent: 66),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
+          for (final group in groups)
+            _ActivityGroupSliver(
+              group: group,
+              accountName: search.accountName,
+              onEdit: actions.onEditTransaction,
+              onDelete: actions.onDeleteTransaction,
+            ),
+        if (hasMore)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Center(
+                child: OutlinedButton.icon(
+                  onPressed: actions.onLoadMore,
+                  icon: const Icon(Icons.expand_more),
+                  label: Text('Load ${older > 100 ? 100 : older} older'),
+                ),
               ),
             ),
           ),
-        if (hasMore) ...[
-          const SizedBox(height: 4),
-          Center(
-            child: OutlinedButton.icon(
-              onPressed: onLoadMore,
-              icon: const Icon(Icons.expand_more),
-              label: Text(
-                'Load ${allFiltered.length - filtered.length > 100 ? 100 : allFiltered.length - filtered.length} older',
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -363,9 +119,9 @@ class _ActivityTab extends StatelessWidget {
   bool _matchesSelectedPeriod(TransactionRecord transaction) {
     final transactionDate = _dateOnly(_localDate(transaction.displayDate));
 
-    return switch (mode) {
-      ActivityMode.daily => _isSameDay(transactionDate, selectedDay),
-      ActivityMode.monthly => _isSameMonth(transactionDate, selectedMonth),
+    return switch (view.mode) {
+      ActivityMode.daily => _isSameDay(transactionDate, view.selectedDay),
+      ActivityMode.monthly => _isSameMonth(transactionDate, view.selectedMonth),
     };
   }
 
@@ -373,7 +129,7 @@ class _ActivityTab extends StatelessWidget {
   // include loans and investments too, so they didn't match the monthly
   // totals, which only count real income and spending.
   bool _matchesTypeFilter(TransactionRecord transaction) {
-    return switch (typeFilter) {
+    return switch (view.typeFilter) {
       'income' => transaction.type == 'income',
       'expense' => transaction.type == 'expense',
       'transfer' => transaction.type == 'transfer',
@@ -398,61 +154,6 @@ class _ActivityTab extends StatelessWidget {
     if (selectedAccountId == 'all') return true;
     return transaction.fromAccountId == selectedAccountId ||
         transaction.toAccountId == selectedAccountId;
-  }
-
-  bool _matchesSearch(TransactionRecord transaction) {
-    final query = searchQuery.trim().toLowerCase();
-    if (query.isEmpty) return true;
-
-    final accountNames = <String>[
-      if (transaction.fromAccountId != null)
-        _accountName(transaction.fromAccountId!),
-      if (transaction.toAccountId != null)
-        _accountName(transaction.toAccountId!),
-    ];
-    final personName = transaction.personId == null
-        ? null
-        : _personName(transaction.personId!);
-    final investmentName = transaction.investmentId == null
-        ? null
-        : _investmentName(transaction.investmentId!);
-    final haystack = [
-      transaction.type,
-      _transactionTypeLabel(transaction.type),
-      transaction.category,
-      transaction.note,
-      personName,
-      investmentName,
-      ...accountNames,
-      transaction.amount.toStringAsFixed(0),
-      transaction.amount.toStringAsFixed(2),
-      formatMoney(transaction.amount),
-      DateFormat('MMM d, yyyy').format(transaction.displayDate),
-    ].whereType<String>().join(' ').toLowerCase();
-
-    return query
-        .split(RegExp(r'\s+'))
-        .where((term) => term.isNotEmpty)
-        .every(haystack.contains);
-  }
-
-  String _accountName(String accountId) {
-    for (final account in snapshot.accounts) {
-      if (account.id == accountId) return account.name;
-    }
-    return '';
-  }
-
-  String _personName(String personId) {
-    // With a label, two people with the same name don't look identical.
-    return personLabels(snapshot.people)[personId] ?? '';
-  }
-
-  String _investmentName(String investmentId) {
-    for (final investment in snapshot.investments) {
-      if (investment.id == investmentId) return investment.name;
-    }
-    return '';
   }
 
   static double _moneyIn(List<TransactionRecord> transactions) {
@@ -497,6 +198,420 @@ class _ActivityTab extends StatelessWidget {
           ..sort((a, b) => b.date.compareTo(a.date));
 
     return groups;
+  }
+}
+
+/// What an Activity search looks through, per snapshot: each transaction's
+/// text, lower-cased, made the first time it's searched and kept with the
+/// snapshot (a snapshot never changes). A keystroke then only compares
+/// text, instead of looking up names and formatting every entry again.
+class _ActivitySearchIndex {
+  _ActivitySearchIndex._(this._snapshot);
+
+  static final Expando<_ActivitySearchIndex> _bySnapshot = Expando(
+    'activity search',
+  );
+
+  static _ActivitySearchIndex of(DashboardSnapshot snapshot) {
+    return _bySnapshot[snapshot] ??= _ActivitySearchIndex._(snapshot);
+  }
+
+  final DashboardSnapshot _snapshot;
+  final DateFormat _dateFormat = DateFormat('MMM d, yyyy');
+  final Map<TransactionRecord, String> _texts = Map.identity();
+
+  // With a label, two people with the same name don't look identical.
+  late final Map<String, String> _personLabels = personLabels(_snapshot.people);
+
+  String textOf(TransactionRecord transaction) {
+    return _texts[transaction] ??= _textOf(transaction);
+  }
+
+  String accountName(String accountId) {
+    for (final account in _snapshot.accounts) {
+      if (account.id == accountId) return account.name;
+    }
+    return '';
+  }
+
+  String _investmentName(String investmentId) {
+    for (final investment in _snapshot.investments) {
+      if (investment.id == investmentId) return investment.name;
+    }
+    return '';
+  }
+
+  String _textOf(TransactionRecord transaction) {
+    final accountNames = <String>[
+      if (transaction.fromAccountId != null)
+        accountName(transaction.fromAccountId!),
+      if (transaction.toAccountId != null)
+        accountName(transaction.toAccountId!),
+    ];
+    final personName = transaction.personId == null
+        ? null
+        : _personLabels[transaction.personId!] ?? '';
+    final investmentName = transaction.investmentId == null
+        ? null
+        : _investmentName(transaction.investmentId!);
+    return [
+      transaction.type,
+      _transactionTypeLabel(transaction.type),
+      transaction.category,
+      transaction.note,
+      personName,
+      investmentName,
+      ...accountNames,
+      transaction.amount.toStringAsFixed(0),
+      transaction.amount.toStringAsFixed(2),
+      formatMoney(transaction.amount),
+      _dateFormat.format(transaction.displayDate),
+    ].whereType<String>().join(' ').toLowerCase();
+  }
+}
+
+/// The top of the Activity tab: the period's cash flow, search, filters,
+/// and the title over the list.
+class _ActivityControls extends StatelessWidget {
+  const _ActivityControls({
+    required this.accounts,
+    required this.view,
+    required this.actions,
+    required this.accountFilter,
+    required this.moneyIn,
+    required this.moneyOut,
+    required this.title,
+    required this.countLabel,
+    required this.matches,
+  });
+
+  final List<Account> accounts;
+  final _ActivityView view;
+  final _ActivityActions actions;
+
+  /// The account filter in effect ('all' once the chosen account is gone).
+  final String accountFilter;
+  final double moneyIn;
+  final double moneyOut;
+  final String title;
+  final String countLabel;
+
+  /// What a search found, for its money in and out; null without a
+  /// search, or when it found nothing.
+  final List<TransactionRecord>? matches;
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = this.matches;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Card(
+          elevation: 10,
+          shadowColor: AppTheme.neonCyan.withValues(alpha: 0.3),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Cash flow',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 210,
+                      child: _ActivityModeSwitcher(
+                        mode: view.mode,
+                        onChanged: actions.onModeChanged,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _ActivityPeriodNavigator(
+                  mode: view.mode,
+                  selectedDay: view.selectedDay,
+                  selectedMonth: view.selectedMonth,
+                  onPreviousDay: actions.onPreviousDay,
+                  onNextDay: actions.onNextDay,
+                  onPickDay: actions.onPickDay,
+                  onToday: actions.onToday,
+                  onPreviousMonth: actions.onPreviousMonth,
+                  onNextMonth: actions.onNextMonth,
+                  onPickMonth: actions.onPickMonth,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ActivitySummaryCard(
+                        key: const ValueKey('activity-money-in'),
+                        label: 'Money in',
+                        value: '+${formatMoney(moneyIn)}',
+                        color: AppTheme.neonEmerald,
+                        icon: Icons.south_west,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _ActivitySummaryCard(
+                        key: const ValueKey('activity-money-out'),
+                        label: 'Money out',
+                        value: '-${formatMoney(moneyOut)}',
+                        color: AppTheme.neonRose,
+                        icon: Icons.north_east,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final sideBySide = constraints.maxWidth >= 620;
+            final search = _ActivitySearchField(
+                  controller: view.searchController,
+                  query: view.searchQuery,
+                  onChanged: actions.onSearchChanged,
+                  onClear: actions.onClearSearch,
+                ),
+                account = _ActivityAccountFilter(
+                  accounts: accounts,
+                  value: accountFilter,
+                  onChanged: actions.onAccountFilterChanged,
+                );
+
+            if (sideBySide) {
+              return Row(
+                children: [
+                  Expanded(flex: 3, child: search),
+                  const SizedBox(width: 10),
+                  Expanded(flex: 2, child: account),
+                ],
+              );
+            }
+
+            return Column(
+              children: [search, const SizedBox(height: 10), account],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 7, right: 10),
+              child: Text(
+                'Show',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _FilterChipButton(
+                    label: 'All',
+                    value: 'all',
+                    activeValue: view.typeFilter,
+                    onChanged: actions.onTypeFilterChanged,
+                  ),
+                  _FilterChipButton(
+                    label: 'Income',
+                    value: 'income',
+                    activeValue: view.typeFilter,
+                    color: AppTheme.neonEmerald,
+                    onChanged: actions.onTypeFilterChanged,
+                  ),
+                  _FilterChipButton(
+                    label: 'Expense',
+                    value: 'expense',
+                    activeValue: view.typeFilter,
+                    color: AppTheme.neonRose,
+                    onChanged: actions.onTypeFilterChanged,
+                  ),
+                  _FilterChipButton(
+                    label: 'Transfer',
+                    value: 'transfer',
+                    activeValue: view.typeFilter,
+                    color: AppTheme.neonCyan,
+                    onChanged: actions.onTypeFilterChanged,
+                  ),
+                  _FilterChipButton(
+                    label: 'Loans',
+                    value: 'loans',
+                    activeValue: view.typeFilter,
+                    color: AppTheme.neonAmber,
+                    onChanged: actions.onTypeFilterChanged,
+                  ),
+                  _FilterChipButton(
+                    label: 'Investments',
+                    value: 'investments',
+                    activeValue: view.typeFilter,
+                    color: AppTheme.neonViolet,
+                    onChanged: actions.onTypeFilterChanged,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _SectionTitle(title: title, actionLabel: countLabel),
+        const SizedBox(height: 10),
+        if (matches != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _ActivitySummaryCard(
+                  key: const ValueKey('activity-search-money-in'),
+                  label: 'Matches in',
+                  value: '+${formatMoney(_ActivityTab._moneyIn(matches))}',
+                  color: AppTheme.neonEmerald,
+                  icon: Icons.south_west,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ActivitySummaryCard(
+                  key: const ValueKey('activity-search-money-out'),
+                  label: 'Matches out',
+                  value: '-${formatMoney(_ActivityTab._moneyOut(matches))}',
+                  color: AppTheme.neonRose,
+                  icon: Icons.north_east,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+}
+
+/// One day's transactions (one month's, in a search): its header, then a
+/// card of rows that are built only as they're scrolled near. The card is
+/// painted as the [Card] it replaces was: the theme's card colour and
+/// shape, the border over the rows, and the rows clipped to its corners.
+class _ActivityGroupSliver extends StatelessWidget {
+  const _ActivityGroupSliver({
+    required this.group,
+    required this.accountName,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final _TransactionGroup group;
+  final String Function(String accountId) accountName;
+  final ValueChanged<TransactionRecord> onEdit;
+  final ValueChanged<TransactionRecord> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cardTheme = theme.cardTheme;
+    final shape = cardTheme.shape ?? _defaultCardShape;
+    final color = cardTheme.color ?? theme.colorScheme.surfaceContainerLow;
+    final items = group.items;
+
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _ActivityGroupHeader(group: group),
+          ),
+        ),
+        DecoratedSliver(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(shape: shape),
+          sliver: DecoratedSliver(
+            decoration: ShapeDecoration(
+              color: color,
+              shape: _withoutBorder(shape),
+            ),
+            sliver: SliverList.separated(
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final transaction = items[index];
+                return _CardRow(
+                  shape: shape,
+                  first: index == 0,
+                  last: index == items.length - 1,
+                  child: _TransactionTile(
+                    transaction: transaction,
+                    accountName: accountName,
+                    onEdit: transaction.existsOnServer ? onEdit : null,
+                    onDelete: transaction.existsOnServer ? onDelete : null,
+                  ),
+                );
+              },
+              separatorBuilder: (context, index) {
+                return const Divider(height: 1, indent: 66);
+              },
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
+      ],
+    );
+  }
+}
+
+/// Material 3's card shape, for a theme that doesn't set one.
+const _defaultCardShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(12)),
+);
+
+/// [shape] without its border line: the card's fill, under its rows.
+ShapeBorder _withoutBorder(ShapeBorder shape) {
+  if (shape is OutlinedBorder) return shape.copyWith(side: BorderSide.none);
+  return shape;
+}
+
+/// A row of a card made of slivers. The first and last rows are clipped to
+/// the card's rounded corners, as the card clipped them, so a swipe's
+/// colour doesn't show past them.
+class _CardRow extends StatelessWidget {
+  const _CardRow({
+    required this.shape,
+    required this.first,
+    required this.last,
+    required this.child,
+  });
+
+  final ShapeBorder shape;
+  final bool first;
+  final bool last;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = this.shape;
+    if (!first && !last || shape is! RoundedRectangleBorder) return child;
+
+    final radius = shape.borderRadius.resolve(Directionality.of(context));
+    return ClipRRect(
+      borderRadius: BorderRadius.only(
+        topLeft: first ? radius.topLeft : Radius.zero,
+        topRight: first ? radius.topRight : Radius.zero,
+        bottomLeft: last ? radius.bottomLeft : Radius.zero,
+        bottomRight: last ? radius.bottomRight : Radius.zero,
+      ),
+      child: child,
+    );
   }
 }
 

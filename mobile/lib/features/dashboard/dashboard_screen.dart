@@ -1177,7 +1177,6 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   Widget build(BuildContext context) {
-    final cachedDataSource = widget.dataSource;
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final compact = viewportWidth < 360;
     final wide = viewportWidth >= 760;
@@ -1243,277 +1242,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                           height: constraints.maxHeight,
                           child: RefreshIndicator(
                             onRefresh: () => _refresh(forceRemote: true),
-                            child: ListView(
-                              key: const ValueKey('dashboard-scroll-view'),
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              // The bottom leaves room for the Quick actions
-                              // button (56 + its 16 margin), so it doesn't
-                              // cover the last row's amount and menu.
-                              padding: EdgeInsets.fromLTRB(
-                                contentPadding,
-                                wide ? 24 : 16,
-                                contentPadding,
-                                wide ? 112 : 96,
-                              ),
-                              children: [
-                                if (_updateInfo case final update?) ...[
-                                  _UpdateBanner(
-                                    onUpdate: () =>
-                                        _launchUpdate(update.downloadUrl),
-                                    onDismiss: () =>
-                                        setState(() => _updateInfo = null),
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                if (cachedDataSource is CachedMoneyDataSource &&
-                                    cachedDataSource.failedMutationCount >
-                                        0) ...[
-                                  AppInlineNotice(
-                                    icon: Icons.error_outline,
-                                    color: AppTheme.neonRose,
-                                    message:
-                                        '${cachedDataSource.failedMutationCount} change${cachedDataSource.failedMutationCount == 1 ? '' : 's'} could not be saved.',
-                                    actionLabel: 'Review',
-                                    onAction: () => showUnsyncedChangesScreen(
-                                      context: context,
-                                      dataSource: cachedDataSource,
-                                      snapshot: data,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                if (cachedDataSource is CachedMoneyDataSource &&
-                                    cachedDataSource.pendingMutationCount >
-                                        0) ...[
-                                  AppInlineNotice(
-                                    icon: Icons.cloud_upload_outlined,
-                                    message:
-                                        '${cachedDataSource.pendingMutationCount} change${cachedDataSource.pendingMutationCount == 1 ? '' : 's'} waiting to sync.',
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                if (cachedDataSource is CachedMoneyDataSource &&
-                                    cachedDataSource.lastSyncError != null) ...[
-                                  const AppInlineNotice(
-                                    icon: Icons.cloud_off_outlined,
-                                    message:
-                                        'Showing saved data. We will sync again when the connection returns.',
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                if (RecurringDueCard.hasContent(
-                                  reminders: recurring.reminders,
-                                  added: _recurringAdded,
-                                  backlog: backlog,
-                                )) ...[
-                                  RecurringDueCard(
-                                    reminders: recurring.reminders,
-                                    today: _dateOnly(_now()),
-                                    busyKeys: _recurringBusy,
-                                    onAdd: _addRecurring,
-                                    onEdit: (item) =>
-                                        _editRecurring(data, item),
-                                    onSkip: _skipRecurring,
-                                    onManage: () => _showRecurring(data),
-                                    added: _recurringAdded,
-                                    onDismissAdded: () => setState(
-                                      () => _recurringAdded = const [],
-                                    ),
-                                    backlog: backlog,
-                                    onAddBacklog: () => setState(
-                                      () => _recurringBacklogApproved = true,
-                                    ),
-                                    onSkipBacklog: () =>
-                                        _skipRecurringBacklog(backlog),
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: MimiTime.instance.enabled,
-                                  builder: (context, on, _) => _MimiTimeToggle(
-                                    on: on,
-                                    onChanged: MimiTime.instance.setEnabled,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                _DashboardOverview(
-                                  snapshot: data,
-                                  email: widget.user.email,
-                                  onEditAccount: (item) {
-                                    _showAccountSheet(data, item);
-                                  },
-                                  onReconcileAccount: (item) {
-                                    _showAccountSheet(
-                                      data,
-                                      item,
-                                      reconcile: true,
-                                    );
-                                  },
-                                  onAddAccount: () => _showAddAccount(data),
-                                  onShowArchived: () {
-                                    _showArchivedAccounts(data);
-                                  },
-                                ),
-                                SizedBox(height: wide ? 20 : 16),
-                                _MonthlyStatsPanel(
-                                  snapshot: data,
-                                  selectedMonth: _selectedMonth,
-                                  onPrevious: () => _changeMonth(-1),
-                                  onNext: () => _changeMonth(1),
-                                ),
-                                SizedBox(height: wide ? 20 : 16),
-                                if (wide) ...[
-                                  _DashboardTabBar(
-                                    activeTab: _activeTab,
-                                    onChanged: _changeTab,
-                                  ),
-                                  const SizedBox(height: 16),
-                                ],
-                                KeyedSubtree(
-                                  key: _tabContentKey,
-                                  child: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 220),
-                                    switchInCurve: Curves.easeOutCubic,
-                                    switchOutCurve: Curves.easeInCubic,
-                                    child: KeyedSubtree(
-                                      key: ValueKey(_activeTab),
-                                      child: _DashboardTabContent(
-                                        activeTab: _activeTab,
-                                        snapshot: data,
-                                        activityMode: _activityMode,
-                                        selectedDay: _selectedDay,
-                                        selectedActivityMonth:
-                                            _selectedActivityMonth,
-                                        typeFilter: _typeFilter,
-                                        activityAccountFilter:
-                                            _activityAccountFilter,
-                                        activitySearchController:
-                                            _activitySearchController,
-                                        activitySearchQuery:
-                                            _activitySearchQuery,
-                                        activityVisibleLimit:
-                                            _activityVisibleLimit,
-                                        onLoadMoreActivity: () => setState(
-                                          () => _activityVisibleLimit += 100,
-                                        ),
-                                        onActivityModeChanged: (value) =>
-                                            setState(() {
-                                              _activityMode = value;
-                                              _activityVisibleLimit = 100;
-                                            }),
-                                        onPreviousActivityDay: () =>
-                                            _changeActivityDay(-1),
-                                        onNextActivityDay: () =>
-                                            _changeActivityDay(1),
-                                        onPickActivityDay: _pickActivityDay,
-                                        onTodayActivity: () => setState(() {
-                                          _pinnedDay = null;
-                                          _activityVisibleLimit = 100;
-                                        }),
-                                        onPreviousActivityMonth: () =>
-                                            _changeActivityMonth(-1),
-                                        onNextActivityMonth: () =>
-                                            _changeActivityMonth(1),
-                                        onPickActivityMonth: _pickActivityMonth,
-                                        onTypeFilterChanged: (value) =>
-                                            setState(() {
-                                              _typeFilter = value;
-                                              _activityVisibleLimit = 100;
-                                            }),
-                                        onActivityAccountFilterChanged:
-                                            (value) {
-                                              setState(() {
-                                                _activityAccountFilter = value;
-                                                _activityVisibleLimit = 100;
-                                              });
-                                            },
-                                        onActivitySearchChanged: (value) {
-                                          setState(() {
-                                            _activitySearchQuery = value;
-                                            _activityVisibleLimit = 100;
-                                          });
-                                        },
-                                        onClearActivitySearch: () {
-                                          _activitySearchController.clear();
-                                          setState(() {
-                                            _activitySearchQuery = '';
-                                            _activityVisibleLimit = 100;
-                                          });
-                                        },
-                                        onEditTransaction: (transaction) {
-                                          _showEditTransactionSheet(
-                                            data,
-                                            transaction,
-                                          );
-                                        },
-                                        onDeleteTransaction: _deleteTransaction,
-                                        onAddPerson: _showPersonSheet,
-                                        onLoanAction: (action, personId) {
-                                          _showLoanSheet(
-                                            action,
-                                            data,
-                                            personId: personId,
-                                          );
-                                        },
-                                        onViewPerson: (person) {
-                                          _showPersonHistorySheet(person, data);
-                                        },
-                                        onEditPerson: _showPersonEditSheet,
-                                        onDeletePerson: _deletePerson,
-                                        selectedBudgetMonth: _selectedMonth,
-                                        onPreviousBudgetMonth: () =>
-                                            _changeMonth(-1),
-                                        onNextBudgetMonth: () =>
-                                            _changeMonth(1),
-                                        onOpenBudget: () =>
-                                            _showBudgetSheet(data),
-                                        onCopyLastMonthBudgets: () =>
-                                            _copyLastMonthBudgets(data),
-                                        onNewInvestment: () =>
-                                            _showInvestmentSheet(data),
-                                        onAddInvestmentFunds: (investment) {
-                                          _showInvestmentFundsSheet(
-                                            data,
-                                            investment,
-                                          );
-                                        },
-                                        onRecordInvestmentReturn: (investment) {
-                                          _showInvestmentReturnSheet(
-                                            data,
-                                            investment: investment,
-                                          );
-                                        },
-                                        onEditInvestment: (investment) {
-                                          _showInvestmentEditSheet(investment);
-                                        },
-                                        onSetInvestmentStatus:
-                                            (investment, active) {
-                                              _setInvestmentStatus(
-                                                investment,
-                                                active: active,
-                                              );
-                                            },
-                                        onDeleteInvestment: (investment) {
-                                          _deleteInvestment(investment, data);
-                                        },
-                                        onOpenInvestment: (investment) {
-                                          _showInvestmentDetail(
-                                            data,
-                                            investment,
-                                          );
-                                        },
-                                        onUpdateInvestmentValue: (investment) {
-                                          _showInvestmentValueSheet(
-                                            data,
-                                            investment,
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            child: _dashboardList(
+                              context,
+                              data,
+                              recurring: recurring,
+                              backlog: backlog,
+                              wide: wide,
+                              contentPadding: contentPadding,
                             ),
                           ),
                         ),
@@ -1559,6 +1294,284 @@ class _DashboardScreenState extends State<DashboardScreen>
               activeTab: _activeTab,
               onChanged: (tab) => _changeTab(tab, reveal: true),
             ),
+    );
+  }
+
+  /// The dashboard's scrolling content: notices and the overview, then the
+  /// active tab. Made of slivers, so a long Activity list builds only the
+  /// rows near the screen.
+  Widget _dashboardList(
+    BuildContext context,
+    DashboardSnapshot data, {
+    required RecurringOverview recurring,
+    required List<RecurringDue> backlog,
+    required bool wide,
+    required double contentPadding,
+  }) {
+    return CustomScrollView(
+      key: const ValueKey('dashboard-scroll-view'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        SliverPadding(
+          // The bottom leaves room for the Quick actions button (56 + its
+          // 16 margin), so it doesn't cover the last row's amount and menu.
+          padding: EdgeInsets.fromLTRB(
+            contentPadding,
+            wide ? 24 : 16,
+            contentPadding,
+            wide ? 112 : 96,
+          ),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverList.list(
+                children: _dashboardHeader(
+                  context,
+                  data,
+                  recurring: recurring,
+                  backlog: backlog,
+                  wide: wide,
+                ),
+              ),
+              KeyedSubtree(
+                key: _tabContentKey,
+                child: _TabFadeIn(
+                  tab: _activeTab,
+                  sliver: _DashboardTabContent(
+                    activeTab: _activeTab,
+                    snapshot: data,
+                    activity: _activityView(),
+                    activityActions: _activityActions(data),
+                    ledgerActions: _ledgerActions(data),
+                    budgetMonth: _selectedMonth,
+                    budgetActions: _budgetActions(data),
+                    investmentActions: _investmentActions(data),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// What's above the tabs: notices, the Mimi-time switch, the overview,
+  /// the month's figures and, on a wide screen, the tab bar.
+  List<Widget> _dashboardHeader(
+    BuildContext context,
+    DashboardSnapshot data, {
+    required RecurringOverview recurring,
+    required List<RecurringDue> backlog,
+    required bool wide,
+  }) {
+    final cachedDataSource = widget.dataSource;
+    return [
+      if (_updateInfo case final update?) ...[
+        _UpdateBanner(
+          onUpdate: () => _launchUpdate(update.downloadUrl),
+          onDismiss: () => setState(() => _updateInfo = null),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (cachedDataSource is CachedMoneyDataSource &&
+          cachedDataSource.failedMutationCount > 0) ...[
+        AppInlineNotice(
+          icon: Icons.error_outline,
+          color: AppTheme.neonRose,
+          message:
+              '${cachedDataSource.failedMutationCount} change${cachedDataSource.failedMutationCount == 1 ? '' : 's'} could not be saved.',
+          actionLabel: 'Review',
+          onAction: () => showUnsyncedChangesScreen(
+            context: context,
+            dataSource: cachedDataSource,
+            snapshot: data,
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (cachedDataSource is CachedMoneyDataSource &&
+          cachedDataSource.pendingMutationCount > 0) ...[
+        AppInlineNotice(
+          icon: Icons.cloud_upload_outlined,
+          message:
+              '${cachedDataSource.pendingMutationCount} change${cachedDataSource.pendingMutationCount == 1 ? '' : 's'} waiting to sync.',
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (cachedDataSource is CachedMoneyDataSource &&
+          cachedDataSource.lastSyncError != null) ...[
+        const AppInlineNotice(
+          icon: Icons.cloud_off_outlined,
+          message:
+              'Showing saved data. We will sync again when the connection returns.',
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (RecurringDueCard.hasContent(
+        reminders: recurring.reminders,
+        added: _recurringAdded,
+        backlog: backlog,
+      )) ...[
+        RecurringDueCard(
+          reminders: recurring.reminders,
+          today: _dateOnly(_now()),
+          busyKeys: _recurringBusy,
+          onAdd: _addRecurring,
+          onEdit: (item) => _editRecurring(data, item),
+          onSkip: _skipRecurring,
+          onManage: () => _showRecurring(data),
+          added: _recurringAdded,
+          onDismissAdded: () => setState(() => _recurringAdded = const []),
+          backlog: backlog,
+          onAddBacklog: () => setState(() => _recurringBacklogApproved = true),
+          onSkipBacklog: () => _skipRecurringBacklog(backlog),
+        ),
+        const SizedBox(height: 12),
+      ],
+      ValueListenableBuilder<bool>(
+        valueListenable: MimiTime.instance.enabled,
+        builder: (context, on, _) => _MimiTimeToggle(
+          on: on,
+          onChanged: MimiTime.instance.setEnabled,
+        ),
+      ),
+      const SizedBox(height: 12),
+      _DashboardOverview(
+        snapshot: data,
+        email: widget.user.email,
+        onEditAccount: (item) {
+          _showAccountSheet(data, item);
+        },
+        onReconcileAccount: (item) {
+          _showAccountSheet(data, item, reconcile: true);
+        },
+        onAddAccount: () => _showAddAccount(data),
+        onShowArchived: () {
+          _showArchivedAccounts(data);
+        },
+      ),
+      SizedBox(height: wide ? 20 : 16),
+      _MonthlyStatsPanel(
+        snapshot: data,
+        selectedMonth: _selectedMonth,
+        onPrevious: () => _changeMonth(-1),
+        onNext: () => _changeMonth(1),
+      ),
+      SizedBox(height: wide ? 20 : 16),
+      if (wide) ...[
+        _DashboardTabBar(activeTab: _activeTab, onChanged: _changeTab),
+        const SizedBox(height: 16),
+      ],
+    ];
+  }
+
+  _ActivityView _activityView() {
+    return _ActivityView(
+      mode: _activityMode,
+      selectedDay: _selectedDay,
+      selectedMonth: _selectedActivityMonth,
+      typeFilter: _typeFilter,
+      accountFilter: _activityAccountFilter,
+      searchController: _activitySearchController,
+      searchQuery: _activitySearchQuery,
+      visibleLimit: _activityVisibleLimit,
+    );
+  }
+
+  _ActivityActions _activityActions(DashboardSnapshot data) {
+    return _ActivityActions(
+      onLoadMore: () => setState(() => _activityVisibleLimit += 100),
+      onModeChanged: (value) => setState(() {
+        _activityMode = value;
+        _activityVisibleLimit = 100;
+      }),
+      onPreviousDay: () => _changeActivityDay(-1),
+      onNextDay: () => _changeActivityDay(1),
+      onPickDay: _pickActivityDay,
+      onToday: () => setState(() {
+        _pinnedDay = null;
+        _activityVisibleLimit = 100;
+      }),
+      onPreviousMonth: () => _changeActivityMonth(-1),
+      onNextMonth: () => _changeActivityMonth(1),
+      onPickMonth: _pickActivityMonth,
+      onTypeFilterChanged: (value) => setState(() {
+        _typeFilter = value;
+        _activityVisibleLimit = 100;
+      }),
+      onAccountFilterChanged: (value) {
+        setState(() {
+          _activityAccountFilter = value;
+          _activityVisibleLimit = 100;
+        });
+      },
+      onSearchChanged: (value) {
+        setState(() {
+          _activitySearchQuery = value;
+          _activityVisibleLimit = 100;
+        });
+      },
+      onClearSearch: () {
+        _activitySearchController.clear();
+        setState(() {
+          _activitySearchQuery = '';
+          _activityVisibleLimit = 100;
+        });
+      },
+      onEditTransaction: (transaction) {
+        _showEditTransactionSheet(data, transaction);
+      },
+      onDeleteTransaction: _deleteTransaction,
+    );
+  }
+
+  _LedgerActions _ledgerActions(DashboardSnapshot data) {
+    return _LedgerActions(
+      onAddPerson: _showPersonSheet,
+      onLoanAction: (action, personId) {
+        _showLoanSheet(action, data, personId: personId);
+      },
+      onViewPerson: (person) {
+        _showPersonHistorySheet(person, data);
+      },
+      onEditPerson: _showPersonEditSheet,
+      onDeletePerson: _deletePerson,
+    );
+  }
+
+  _BudgetActions _budgetActions(DashboardSnapshot data) {
+    return _BudgetActions(
+      onPreviousMonth: () => _changeMonth(-1),
+      onNextMonth: () => _changeMonth(1),
+      onSetBudgets: () => _showBudgetSheet(data),
+      onCopyLastMonth: () => _copyLastMonthBudgets(data),
+    );
+  }
+
+  _InvestmentActions _investmentActions(DashboardSnapshot data) {
+    return _InvestmentActions(
+      onNewInvestment: () => _showInvestmentSheet(data),
+      onAddFunds: (investment) {
+        _showInvestmentFundsSheet(data, investment);
+      },
+      onRecordReturn: (investment) {
+        _showInvestmentReturnSheet(data, investment: investment);
+      },
+      onEdit: (investment) {
+        _showInvestmentEditSheet(investment);
+      },
+      onSetStatus: (investment, active) {
+        _setInvestmentStatus(investment, active: active);
+      },
+      onDelete: (investment) {
+        _deleteInvestment(investment, data);
+      },
+      onOpen: (investment) {
+        _showInvestmentDetail(data, investment);
+      },
+      onUpdateValue: (investment) {
+        _showInvestmentValueSheet(data, investment);
+      },
     );
   }
 

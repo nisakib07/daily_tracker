@@ -211,7 +211,7 @@ void main() {
     expect(find.text('Investment Portfolio'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.fling(find.byType(ListView), const Offset(0, -900), 1000);
+    await tester.fling(_dashboardScrollable(), const Offset(0, -900), 1000);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
