@@ -31,13 +31,14 @@ class _BudgetTab extends StatelessWidget {
     final canCopyLastMonth =
         lastMonthBudgets.isNotEmpty && totals.totalBudget <= 0;
     final atCurrentMonth = _isSameMonth(selectedMonth, DateTime.now());
+    final palette = context.palette;
     final totalColor = totals.totalBudget <= 0
-        ? AppTheme.neonCyan
+        ? palette.cyan
         : totals.remaining < 0
-        ? AppTheme.neonRose
+        ? palette.rose
         : totals.percent >= 0.8
-        ? AppTheme.neonAmber
-        : AppTheme.neonEmerald;
+        ? palette.amber
+        : palette.emerald;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,12 +47,12 @@ class _BudgetTab extends StatelessWidget {
           title: 'Budget',
           meta: formatMonth(selectedMonth),
           icon: Icons.donut_small_outlined,
-          color: AppTheme.neonCyan,
+          color: palette.cyan,
         ),
         const SizedBox(height: 14),
         Card(
           elevation: 10,
-          shadowColor: AppTheme.neonCyan.withValues(alpha: 0.3),
+          shadowColor: palette.cyan.withValues(alpha: 0.3),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -135,7 +136,7 @@ class _BudgetTab extends StatelessWidget {
           AppInlineNotice(
             key: const ValueKey('budget-over-warning'),
             icon: Icons.warning_amber_rounded,
-            color: AppTheme.neonRose,
+            color: palette.rose,
             message: overBudget.length == 1
                 ? '${overBudget.single.category} is '
                       '${formatMoney(-overBudget.single.remaining)} over budget '
@@ -152,7 +153,7 @@ class _BudgetTab extends StatelessWidget {
               child: _BudgetSummaryTile(
                 label: 'Budget',
                 value: formatMoney(totals.totalBudget),
-                color: AppTheme.neonCyan,
+                color: palette.cyan,
                 icon: Icons.account_balance_wallet_outlined,
               ),
             ),
@@ -161,7 +162,7 @@ class _BudgetTab extends StatelessWidget {
               child: _BudgetSummaryTile(
                 label: 'Spent',
                 value: formatMoney(totals.totalSpent),
-                color: AppTheme.neonRose,
+                color: palette.rose,
                 icon: Icons.north_east,
               ),
             ),
@@ -350,13 +351,14 @@ class _BudgetRowTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final color = row.budget <= 0
-        ? AppTheme.neonCyan
+        ? palette.cyan
         : row.remaining < 0
-        ? AppTheme.neonRose
+        ? palette.rose
         : row.percent >= 0.8
-        ? AppTheme.neonAmber
-        : AppTheme.neonEmerald;
+        ? palette.amber
+        : palette.emerald;
     final status = row.budget <= 0
         ? 'No budget'
         : row.remaining >= 0

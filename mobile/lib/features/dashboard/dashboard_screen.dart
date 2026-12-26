@@ -24,6 +24,7 @@ import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/theme/transaction_colors.dart';
 import '../../shared/widgets/app_dialogs.dart';
+import '../../shared/widgets/app_form_page.dart';
 import '../../shared/widgets/app_messages.dart';
 import '../../shared/widgets/app_state_widgets.dart';
 import '../../shared/widgets/aurora_background.dart';
@@ -1377,7 +1378,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           cachedDataSource.failedMutationCount > 0) ...[
         AppInlineNotice(
           icon: Icons.error_outline,
-          color: AppTheme.neonRose,
+          color: context.palette.rose,
           message:
               '${cachedDataSource.failedMutationCount} change${cachedDataSource.failedMutationCount == 1 ? '' : 's'} could not be saved.',
           actionLabel: 'Review',

@@ -166,6 +166,7 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final investment = _investment;
     final horizontal = MediaQuery.sizeOf(context).width < 360 ? 12.0 : 20.0;
     if (investment == null) {
@@ -173,14 +174,14 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
         appBar: AppBar(title: const Text('Investment')),
         body: Padding(
           padding: EdgeInsets.all(horizontal),
-          child: const Align(
+          child: Align(
             alignment: Alignment.topCenter,
             child: AppEmptyState(
-              key: ValueKey('investment-detail-gone'),
+              key: const ValueKey('investment-detail-gone'),
               icon: Icons.trending_up,
               title: 'This investment is gone',
               message: 'It was deleted, on this phone or another device.',
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
             ),
           ),
         ),
@@ -231,12 +232,12 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
                   label: active ? 'Close' : 'Reopen',
                 ),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: _DetailAction.delete,
                 child: _MenuRow(
                   icon: Icons.delete_outline,
                   label: 'Delete',
-                  color: AppTheme.neonRose,
+                  color: palette.rose,
                 ),
               ),
             ],
@@ -284,12 +285,12 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
                 _HistoryTitle(count: summary.history.length),
                 const SizedBox(height: 8),
                 if (summary.history.isEmpty)
-                  const AppEmptyState(
+                  AppEmptyState(
                     icon: Icons.receipt_long_outlined,
                     title: 'No entries yet',
                     message:
                         'Money put in, added later or paid back shows here.',
-                    color: AppTheme.neonCyan,
+                    color: palette.cyan,
                     compact: true,
                   )
                 else
@@ -359,10 +360,11 @@ class _DetailHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cyan = context.palette.cyan;
     final investment = summary.investment;
     final active = summary.active;
     final muted = theme.colorScheme.onSurfaceVariant;
-    final accent = active ? AppTheme.neonCyan : muted;
+    final accent = active ? cyan : muted;
     final description = investment.description?.trim() ?? '';
 
     return Card(
@@ -376,10 +378,10 @@ class _DetailHeader extends StatelessWidget {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: AppTheme.neonCyan.withValues(alpha: 0.12),
+                color: cyan.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.trending_up, color: AppTheme.neonCyan),
+              child: Icon(Icons.trending_up, color: cyan),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -434,9 +436,10 @@ class _DetailFigures extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final active = summary.active;
     final gain = (summary.profitLoss * 100).round() >= 0;
-    final resultColor = gain ? AppTheme.neonEmerald : AppTheme.neonRose;
+    final resultColor = gain ? palette.emerald : palette.rose;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -449,7 +452,7 @@ class _DetailFigures extends StatelessWidget {
                   child: _Figure(
                     label: 'Put in',
                     value: formatMoney(summary.totalInvested),
-                    color: AppTheme.neonCyan,
+                    color: palette.cyan,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -457,7 +460,7 @@ class _DetailFigures extends StatelessWidget {
                   child: _Figure(
                     label: 'Got back',
                     value: formatMoney(summary.totalReturned),
-                    color: AppTheme.neonEmerald,
+                    color: palette.emerald,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -466,7 +469,7 @@ class _DetailFigures extends StatelessWidget {
                       ? _Figure(
                           label: 'Still invested',
                           value: formatMoney(summary.stillInvested),
-                          color: AppTheme.neonViolet,
+                          color: palette.violet,
                         )
                       : _Figure(
                           label: 'Profit / loss',
@@ -564,6 +567,7 @@ class _CurrentValueCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = context.palette;
     final muted = theme.colorScheme.onSurfaceVariant;
     final estimate = summary.estimate;
 
@@ -584,7 +588,7 @@ class _CurrentValueCard extends StatelessWidget {
     final children = <Widget>[
       Row(
         children: [
-          const Icon(Icons.query_stats, color: AppTheme.neonCyan, size: 20),
+          Icon(Icons.query_stats, color: palette.cyan, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -611,7 +615,7 @@ class _CurrentValueCard extends StatelessWidget {
         SizedBox(width: double.infinity, child: button),
       ]);
     } else {
-      final color = estimate.gain ? AppTheme.neonEmerald : AppTheme.neonRose;
+      final color = estimate.gain ? palette.emerald : palette.rose;
       final day = formatLongDate(estimate.asOf);
       final later = estimate.laterEntries;
       children.addAll([
@@ -622,7 +626,7 @@ class _CurrentValueCard extends StatelessWidget {
             formatMoney(estimate.value),
             key: const ValueKey('investment-detail-value'),
             style: theme.textTheme.headlineSmall?.copyWith(
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
               fontWeight: FontWeight.w900,
             ),
           ),
@@ -661,7 +665,7 @@ class _CurrentValueCard extends StatelessWidget {
                       'include it.'
                 : "$later entries after $day aren't counted. Update the "
                       'value to include them.',
-            color: AppTheme.neonAmber,
+            color: palette.amber,
           ),
         ],
         const SizedBox(height: 12),
@@ -857,8 +861,9 @@ class _HistoryEntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = context.palette;
     final muted = theme.colorScheme.onSurfaceVariant;
-    final color = transactionColor(entry);
+    final color = transactionColor(entry, palette);
     final amount = transactionAmountText(entry);
     final isReturn = entry.type == 'invest_return';
     final accountId = isReturn ? entry.toAccountId : entry.fromAccountId;
@@ -944,7 +949,7 @@ class _HistoryEntryTile extends StatelessWidget {
                         child: Text(
                           'Waiting to sync',
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: AppTheme.neonAmber,
+                            color: palette.amber,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -958,7 +963,7 @@ class _HistoryEntryTile extends StatelessWidget {
                   tooltip: 'Delete entry',
                   onPressed: () => delete(entry),
                   icon: const Icon(Icons.delete_outline),
-                  color: AppTheme.neonRose,
+                  color: palette.rose,
                 )
               else
                 const SizedBox(width: 12),

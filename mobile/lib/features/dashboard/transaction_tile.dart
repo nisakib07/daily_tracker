@@ -18,7 +18,8 @@ class _TransactionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = transactionColor(transaction);
+    final palette = context.palette;
+    final color = transactionColor(transaction, palette);
     final amountText = transactionAmountText(transaction);
     final reconcile = transaction.isReconcileAdjustment
         ? reconcileNoteParts(transaction.note)
@@ -97,10 +98,10 @@ class _TransactionTile extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   Icons.cloud_upload_outlined,
                   size: 14,
-                  color: AppTheme.neonAmber,
+                  color: palette.amber,
                 ),
                 const SizedBox(width: 4),
                 Flexible(
@@ -109,7 +110,7 @@ class _TransactionTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: AppTheme.neonAmber,
+                      color: palette.amber,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -228,15 +229,15 @@ class _TransactionTile extends StatelessWidget {
         },
         movementDuration: const Duration(milliseconds: 180),
         resizeDuration: null,
-        background: const _SwipeActionBackground(
+        background: _SwipeActionBackground(
           alignment: Alignment.centerLeft,
-          color: AppTheme.neonCyan,
+          color: palette.cyan,
           icon: Icons.edit_outlined,
           label: 'Edit',
         ),
-        secondaryBackground: const _SwipeActionBackground(
+        secondaryBackground: _SwipeActionBackground(
           alignment: Alignment.centerRight,
-          color: AppTheme.neonRose,
+          color: palette.rose,
           icon: Icons.delete_outline,
           label: 'Delete',
         ),
@@ -285,7 +286,7 @@ class _SwipeActionBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final leftAligned = alignment == Alignment.centerLeft;
-    final foreground = _readableOn(color);
+    final foreground = appFormLabelColor(color);
     return Container(
       alignment: alignment,
       color: color,
@@ -322,17 +323,6 @@ class _SwipeActionBackground extends StatelessWidget {
   }
 }
 
-/// Dark ink or white, whichever contrasts more with [fill]. White on the
-/// neon fills was 1.6:1 on cyan and 2.9:1 on rose; the dark ink the filled
-/// buttons already use is above 4.5:1 on both.
-Color _readableOn(Color fill) {
-  const ink = Color(0xFF04231A);
-  final fillLuminance = fill.computeLuminance();
-  final inkContrast = (fillLuminance + 0.05) / (ink.computeLuminance() + 0.05);
-  final whiteContrast = 1.05 / (fillLuminance + 0.05);
-  return inkContrast >= whiteContrast ? ink : Colors.white;
-}
-
 class _TransactionActionsMenu extends StatelessWidget {
   const _TransactionActionsMenu({
     required this.transaction,
@@ -346,6 +336,7 @@ class _TransactionActionsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final rose = context.palette.rose;
     return PopupMenuButton<String>(
       tooltip: 'Transaction actions',
       icon: const Icon(Icons.more_vert),
@@ -370,9 +361,9 @@ class _TransactionActionsMenu extends StatelessWidget {
             value: 'delete',
             child: Row(
               children: [
-                Icon(Icons.delete_outline, color: AppTheme.neonRose, size: 18),
+                Icon(Icons.delete_outline, color: rose, size: 18),
                 const SizedBox(width: 8),
-                Text('Delete', style: TextStyle(color: AppTheme.neonRose)),
+                Text('Delete', style: TextStyle(color: rose)),
               ],
             ),
           ),

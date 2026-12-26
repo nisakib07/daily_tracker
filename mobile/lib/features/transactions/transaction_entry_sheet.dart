@@ -21,13 +21,13 @@ import '../../shared/widgets/overspend_notice.dart';
 
 enum TransactionEntryKind { income, expense, transfer }
 
-const _quickAddShortcutColors = [
-  AppTheme.neonAmber,
-  AppTheme.neonCyan,
-  AppTheme.neonRose,
-  AppTheme.teal,
-  AppTheme.neonEmerald,
-  AppTheme.neonViolet,
+List<Color> _quickAddShortcutColors(AppPalette palette) => [
+  palette.amber,
+  palette.cyan,
+  palette.rose,
+  palette.teal,
+  palette.emerald,
+  palette.violet,
 ];
 
 Future<bool?> showTransactionEntrySheet({
@@ -150,9 +150,10 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   bool get _isTransfer => widget.kind == TransactionEntryKind.transfer;
 
   Color get _accent {
-    if (_isIncome) return AppTheme.neonEmerald;
-    if (_isExpense) return AppTheme.neonRose;
-    return AppTheme.neonCyan;
+    final palette = context.palette;
+    if (_isIncome) return palette.emerald;
+    if (_isExpense) return palette.rose;
+    return palette.cyan;
   }
 
   IconData get _heroIcon {
@@ -537,7 +538,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                         key: const ValueKey('entry-saved-notice'),
                         icon: Icons.check_circle_outline,
                         message: message,
-                        color: AppTheme.neonEmerald,
+                        color: context.palette.emerald,
                       ),
                     ],
                     const SizedBox(height: 18),
@@ -601,14 +602,14 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                         ],
                         if (_mimiTime) ...[
                           const SizedBox(height: 12),
-                          const AppInlineNotice(
-                            key: ValueKey('mimi-time-notice'),
+                          AppInlineNotice(
+                            key: const ValueKey('mimi-time-notice'),
                             icon: Icons.favorite_outline,
                             message:
                                 'Mimi time is on, so this expense is saved '
                                 'under Mimi. What it was for goes at the '
                                 'start of its note.',
-                            color: AppTheme.neonViolet,
+                            color: context.palette.violet,
                           ),
                         ],
                         const SizedBox(height: 12),
@@ -656,7 +657,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       ),
                     ],
                   ],
@@ -755,9 +756,10 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
   }
 
   Color get _accent {
-    if (_isTransfer) return AppTheme.neonCyan;
-    if (_transaction.isIncomeLike) return AppTheme.neonEmerald;
-    return AppTheme.neonRose;
+    final palette = context.palette;
+    if (_isTransfer) return palette.cyan;
+    if (_transaction.isIncomeLike) return palette.emerald;
+    return palette.rose;
   }
 
   IconData get _heroIcon {
@@ -1109,7 +1111,7 @@ class _EditTransactionSheetState extends State<EditTransactionSheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       ),
                     ],
                   ],
@@ -1379,6 +1381,7 @@ class _QuickAddShortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _quickAddShortcutColors(context.palette);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1397,8 +1400,7 @@ class _QuickAddShortcuts extends StatelessWidget {
             for (var i = 0; i < shortcuts.length; i++)
               _QuickAddChip(
                 shortcut: shortcuts[i],
-                color:
-                    _quickAddShortcutColors[i % _quickAddShortcutColors.length],
+                color: colors[i % colors.length],
                 onSelect: onSelect,
               ),
           ],
@@ -1499,10 +1501,11 @@ class _TransferPath extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cyan = context.palette.cyan;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppTheme.neonCyan.withValues(alpha: 0.08),
+        color: cyan.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -1514,13 +1517,9 @@ class _TransferPath extends StatelessWidget {
               textAlign: TextAlign.right,
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10),
-            child: Icon(
-              Icons.arrow_forward,
-              color: AppTheme.neonCyan,
-              size: 18,
-            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Icon(Icons.arrow_forward, color: cyan, size: 18),
           ),
           Expanded(
             child: Text(to ?? 'Destination', overflow: TextOverflow.ellipsis),
@@ -1536,11 +1535,11 @@ class _NoAccountsNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AppInlineNotice(
+    return AppInlineNotice(
       icon: Icons.account_balance_wallet_outlined,
       message:
           'No accounts to use. Add one from Your accounts on the dashboard first.',
-      color: AppTheme.neonRose,
+      color: context.palette.rose,
     );
   }
 }
@@ -1550,10 +1549,10 @@ class _TransferNeedsTwoAccountsNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AppInlineNotice(
+    return AppInlineNotice(
       icon: Icons.swap_horiz,
       message: 'A transfer needs at least two accounts.',
-      color: AppTheme.neonCyan,
+      color: context.palette.cyan,
     );
   }
 }
@@ -1563,10 +1562,10 @@ class _NoPeopleNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AppInlineNotice(
+    return AppInlineNotice(
       icon: Icons.person_off_outlined,
       message: 'No people found. Add a person before editing loan entries.',
-      color: AppTheme.neonRose,
+      color: context.palette.rose,
     );
   }
 }
@@ -1638,7 +1637,7 @@ class _BudgetNotice extends StatelessWidget {
             key: const ValueKey('budget-warning-notice'),
             icon: Icons.pie_chart_outline,
             message: warning,
-            color: AppTheme.neonRose,
+            color: context.palette.rose,
           ),
         );
       },

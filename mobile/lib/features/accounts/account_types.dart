@@ -27,12 +27,13 @@ String accountTypeExample(String type) {
   };
 }
 
-Color accountTypeColor(String type) {
+/// The accent for an account of [type], in the current theme's [palette].
+Color accountTypeColor(String type, AppPalette palette) {
   return switch (type) {
-    'cash' => AppTheme.neonEmerald,
-    'wallet' => AppTheme.neonCyan,
-    'card' => AppTheme.neonAmber,
-    _ => AppTheme.neonViolet,
+    'cash' => palette.emerald,
+    'wallet' => palette.cyan,
+    'card' => palette.amber,
+    _ => palette.violet,
   };
 }
 

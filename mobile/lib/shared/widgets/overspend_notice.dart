@@ -62,7 +62,7 @@ class OverspendNotice extends StatelessWidget {
             key: const ValueKey('overspend-notice'),
             icon: Icons.warning_amber_rounded,
             message: warning,
-            color: AppTheme.neonAmber,
+            color: context.palette.amber,
           ),
         );
       },

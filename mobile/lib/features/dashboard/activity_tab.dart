@@ -303,13 +303,14 @@ class _ActivityControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final matches = this.matches;
+    final palette = context.palette;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Card(
           elevation: 10,
-          shadowColor: AppTheme.neonCyan.withValues(alpha: 0.3),
+          shadowColor: palette.cyan.withValues(alpha: 0.3),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -352,7 +353,7 @@ class _ActivityControls extends StatelessWidget {
                         key: const ValueKey('activity-money-in'),
                         label: 'Money in',
                         value: '+${formatMoney(moneyIn)}',
-                        color: AppTheme.neonEmerald,
+                        color: palette.emerald,
                         icon: Icons.south_west,
                       ),
                     ),
@@ -362,7 +363,7 @@ class _ActivityControls extends StatelessWidget {
                         key: const ValueKey('activity-money-out'),
                         label: 'Money out',
                         value: '-${formatMoney(moneyOut)}',
-                        color: AppTheme.neonRose,
+                        color: palette.rose,
                         icon: Icons.north_east,
                       ),
                     ),
@@ -431,35 +432,35 @@ class _ActivityControls extends StatelessWidget {
                     label: 'Income',
                     value: 'income',
                     activeValue: view.typeFilter,
-                    color: AppTheme.neonEmerald,
+                    color: palette.emerald,
                     onChanged: actions.onTypeFilterChanged,
                   ),
                   _FilterChipButton(
                     label: 'Expense',
                     value: 'expense',
                     activeValue: view.typeFilter,
-                    color: AppTheme.neonRose,
+                    color: palette.rose,
                     onChanged: actions.onTypeFilterChanged,
                   ),
                   _FilterChipButton(
                     label: 'Transfer',
                     value: 'transfer',
                     activeValue: view.typeFilter,
-                    color: AppTheme.neonCyan,
+                    color: palette.cyan,
                     onChanged: actions.onTypeFilterChanged,
                   ),
                   _FilterChipButton(
                     label: 'Loans',
                     value: 'loans',
                     activeValue: view.typeFilter,
-                    color: AppTheme.neonAmber,
+                    color: palette.amber,
                     onChanged: actions.onTypeFilterChanged,
                   ),
                   _FilterChipButton(
                     label: 'Investments',
                     value: 'investments',
                     activeValue: view.typeFilter,
-                    color: AppTheme.neonViolet,
+                    color: palette.violet,
                     onChanged: actions.onTypeFilterChanged,
                   ),
                 ],
@@ -478,7 +479,7 @@ class _ActivityControls extends StatelessWidget {
                   key: const ValueKey('activity-search-money-in'),
                   label: 'Matches in',
                   value: '+${formatMoney(_ActivityTab._moneyIn(matches))}',
-                  color: AppTheme.neonEmerald,
+                  color: palette.emerald,
                   icon: Icons.south_west,
                 ),
               ),
@@ -488,7 +489,7 @@ class _ActivityControls extends StatelessWidget {
                   key: const ValueKey('activity-search-money-out'),
                   label: 'Matches out',
                   value: '-${formatMoney(_ActivityTab._moneyOut(matches))}',
-                  color: AppTheme.neonRose,
+                  color: palette.rose,
                   icon: Icons.north_east,
                 ),
               ),

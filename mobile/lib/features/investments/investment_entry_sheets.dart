@@ -157,9 +157,10 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppFormPage(
       title: 'New Investment',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -168,7 +169,7 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
           title: 'New Investment',
           subtitle: 'Track a business, asset, or fund',
           icon: Icons.trending_up,
-          accent: AppTheme.neonCyan,
+          accent: palette.cyan,
           actionLabel: 'Create Investment',
           isSaving: _isSaving,
           canSave: widget.accounts.isNotEmpty,
@@ -178,7 +179,7 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
           children: [
             _InvestmentAmountField(
               controller: _amountController,
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -213,7 +214,7 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
                 label: 'From account',
                 value: _accountId,
                 accounts: widget.accounts,
-                accent: AppTheme.neonCyan,
+                accent: palette.cyan,
                 onChanged: (value) => setState(() => _accountId = value),
               ),
             OverspendNotice(
@@ -223,7 +224,7 @@ class _InvestmentEntrySheetState extends State<InvestmentEntrySheet> {
             const SizedBox(height: 12),
             _InvestmentDateButton(
               date: _selectedDate,
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
               onPressed: _pickDate,
             ),
             const SizedBox(height: 12),
@@ -328,9 +329,10 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppFormPage(
       title: 'Add Funds',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -339,7 +341,7 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
           title: 'Add Funds',
           subtitle: widget.investment.name,
           icon: Icons.add,
-          accent: AppTheme.neonCyan,
+          accent: palette.cyan,
           actionLabel: 'Add Funds',
           isSaving: _isSaving,
           canSave: widget.accounts.isNotEmpty,
@@ -349,7 +351,7 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
           children: [
             _InvestmentAmountField(
               controller: _amountController,
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
             ),
             const SizedBox(height: 16),
             _InvestmentInfoPill(
@@ -364,7 +366,7 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
                 label: 'From account',
                 value: _accountId,
                 accounts: widget.accounts,
-                accent: AppTheme.neonCyan,
+                accent: palette.cyan,
                 onChanged: (value) => setState(() => _accountId = value),
               ),
             OverspendNotice(
@@ -374,7 +376,7 @@ class _InvestmentFundsSheetState extends State<InvestmentFundsSheet> {
             const SizedBox(height: 12),
             _InvestmentDateButton(
               date: _selectedDate,
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
               onPressed: _pickDate,
             ),
             const SizedBox(height: 12),
@@ -490,10 +492,11 @@ class _InvestmentEditSheetState extends State<InvestmentEditSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final closed = widget.investment.status != 'active';
     return AppFormPage(
       title: 'Edit Investment',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -502,7 +505,7 @@ class _InvestmentEditSheetState extends State<InvestmentEditSheet> {
           title: 'Edit Investment',
           subtitle: closed ? 'Closed investment' : 'Active investment',
           icon: Icons.edit_outlined,
-          accent: AppTheme.neonCyan,
+          accent: palette.cyan,
           actionLabel: 'Save Changes',
           isSaving: _isSaving,
           canSave: true,
@@ -537,12 +540,12 @@ class _InvestmentEditSheetState extends State<InvestmentEditSheet> {
             ),
             if (closed) ...[
               const SizedBox(height: 12),
-              const _InvestmentNotice(
+              _InvestmentNotice(
                 icon: Icons.lock_outline,
                 message:
                     'This investment is closed. To add money or record '
                     'returns again, choose Reopen from its menu.',
-                color: AppTheme.neonCyan,
+                color: palette.cyan,
               ),
             ],
           ],
@@ -724,10 +727,11 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
       final kind = estimate.gain ? 'profit' : 'loss';
       preview = '$putIn Estimated $kind: ${formatEstimate(estimate)}.';
     }
+    final palette = context.palette;
 
     return AppFormPage(
       title: 'Current Value',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -736,7 +740,7 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
           title: 'Current Value',
           subtitle: _investment.name,
           icon: Icons.query_stats,
-          accent: AppTheme.neonCyan,
+          accent: palette.cyan,
           actionLabel: 'Save Value',
           isSaving: _isSaving,
           canSave: true,
@@ -747,11 +751,9 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppTheme.neonCyan.withValues(alpha: 0.07),
+                color: palette.cyan.withValues(alpha: 0.07),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: AppTheme.neonCyan.withValues(alpha: 0.15),
-                ),
+                border: Border.all(color: palette.cyan.withValues(alpha: 0.15)),
               ),
               child: TextFormField(
                 key: const ValueKey('investment-value'),
@@ -764,13 +766,13 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w900,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'What it is worth',
                   helperText: "A DPS balance, shares at today's price...",
                   prefixText: '\u09F3 ',
                   prefixIcon: Icon(
                     Icons.account_balance_outlined,
-                    color: AppTheme.neonCyan,
+                    color: palette.cyan,
                   ),
                 ),
                 validator: (value) => validateAmount(value, allowZero: true),
@@ -786,7 +788,7 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
             const SizedBox(height: 6),
             _InvestmentDateButton(
               date: _asOf,
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
               onPressed: _pickDate,
             ),
             const SizedBox(height: 12),
@@ -794,16 +796,16 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
               key: const ValueKey('investment-value-preview'),
               icon: Icons.insights_outlined,
               message: preview,
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
             ),
             const SizedBox(height: 8),
-            const _InvestmentNotice(
+            _InvestmentNotice(
               icon: Icons.info_outline,
               message:
                   'An estimate only: no money moves and no account balance '
                   'changes. Entries after this day are left out until you '
                   'update the value.',
-              color: AppTheme.neonViolet,
+              color: palette.violet,
             ),
             if (_investment.hasValue) ...[
               const SizedBox(height: 8),
@@ -908,7 +910,7 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
             'reopen it later from its menu on the Investments tab.',
         confirmLabel: 'Record and close',
         icon: Icons.lock_outline,
-        color: AppTheme.neonEmerald,
+        color: context.palette.emerald,
       );
       if (!close || !mounted) return;
     }
@@ -952,10 +954,11 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
   @override
   Widget build(BuildContext context) {
     final canSave = widget.accounts.isNotEmpty && widget.investments.isNotEmpty;
+    final palette = context.palette;
 
     return AppFormPage(
       title: 'Record Return',
-      accent: AppTheme.neonEmerald,
+      accent: palette.emerald,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -964,7 +967,7 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
           title: 'Record Return',
           subtitle: 'Money coming back from an investment',
           icon: Icons.call_received,
-          accent: AppTheme.neonEmerald,
+          accent: palette.emerald,
           actionLabel: 'Record Return',
           isSaving: _isSaving,
           canSave: canSave,
@@ -974,7 +977,7 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
           children: [
             _InvestmentAmountField(
               controller: _amountController,
-              accent: AppTheme.neonEmerald,
+              accent: palette.emerald,
             ),
             const SizedBox(height: 16),
             if (widget.investments.isEmpty)
@@ -1008,13 +1011,13 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
                 label: 'To account',
                 value: _accountId,
                 accounts: widget.accounts,
-                accent: AppTheme.neonEmerald,
+                accent: palette.emerald,
                 onChanged: (value) => setState(() => _accountId = value),
               ),
             const SizedBox(height: 12),
             _InvestmentDateButton(
               date: _selectedDate,
-              accent: AppTheme.neonEmerald,
+              accent: palette.emerald,
               onPressed: _pickDate,
             ),
             const SizedBox(height: 12),
@@ -1036,7 +1039,7 @@ class _InvestmentReturnSheetState extends State<InvestmentReturnSheet> {
               child: SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                 value: _closeInvestment,
-                activeThumbColor: AppTheme.neonEmerald,
+                activeThumbColor: palette.emerald,
                 secondary: const Icon(Icons.lock_outline),
                 title: const Text('Close after return'),
                 subtitle: const Text('Mark this investment as closed'),
@@ -1240,7 +1243,7 @@ class _InvestmentInfoPill extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.trending_up, color: AppTheme.neonCyan, size: 18),
+          Icon(Icons.trending_up, color: context.palette.cyan, size: 18),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -1297,16 +1300,22 @@ class _InvestmentNotice extends StatelessWidget {
   const _InvestmentNotice({
     required this.icon,
     required this.message,
-    this.color = AppTheme.neonRose,
+    this.color,
   });
 
   final IconData icon;
   final String message;
-  final Color color;
+
+  /// Rose unless given.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    return AppInlineNotice(icon: icon, message: message, color: color);
+    return AppInlineNotice(
+      icon: icon,
+      message: message,
+      color: color ?? context.palette.rose,
+    );
   }
 }
 
@@ -1358,7 +1367,7 @@ Future<DateTime?> _pickInvestmentDate(
         data: Theme.of(context).copyWith(
           colorScheme: Theme.of(
             context,
-          ).colorScheme.copyWith(primary: AppTheme.neonCyan),
+          ).colorScheme.copyWith(primary: context.palette.cyan),
         ),
         child: child!,
       );

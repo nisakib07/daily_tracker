@@ -90,9 +90,10 @@ class _UnsyncedChangesScreenState extends State<UnsyncedChangesScreen> {
   @override
   Widget build(BuildContext context) {
     final failed = widget.dataSource.failedMutations;
+    final palette = context.palette;
     return AppFormPage(
       title: 'Unsaved changes',
-      accent: AppTheme.neonRose,
+      accent: palette.rose,
       child: SingleChildScrollView(
         padding: appFormContentPadding(context),
         child: failed.isEmpty
@@ -100,20 +101,20 @@ class _UnsyncedChangesScreenState extends State<UnsyncedChangesScreen> {
                 icon: Icons.cloud_done_outlined,
                 title: 'Nothing left to fix',
                 message: 'Every change on this device has been dealt with.',
-                color: AppTheme.neonEmerald,
+                color: palette.emerald,
                 actionLabel: 'Back to dashboard',
                 onAction: () => Navigator.of(context).pop(),
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AppFormHeader(
+                  AppFormHeader(
                     title: "These changes weren't saved",
                     subtitle:
                         'The server refused them. Try again, or discard '
                         "the ones you don't need.",
                     icon: Icons.cloud_off_outlined,
-                    color: AppTheme.neonRose,
+                    color: palette.rose,
                   ),
                   if (failed.length > 1) ...[
                     const SizedBox(height: 12),
@@ -185,7 +186,7 @@ class _FailedChangeCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               mutation.failureReason ?? 'The server refused it.',
-              style: textTheme.bodySmall?.copyWith(color: AppTheme.neonRose),
+              style: textTheme.bodySmall?.copyWith(color: context.palette.rose),
             ),
             const SizedBox(height: 4),
             Wrap(

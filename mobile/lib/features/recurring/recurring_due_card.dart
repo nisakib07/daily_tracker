@@ -68,6 +68,7 @@ class _RecurringDueCardState extends State<RecurringDueCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final amber = context.palette.amber;
     final reminders = widget.reminders;
     final shown = _expanded || reminders.length <= _shownAtFirst
         ? reminders
@@ -85,18 +86,14 @@ class _RecurringDueCardState extends State<RecurringDueCard> {
           alpha: 0.92,
         ),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.neonAmber.withValues(alpha: 0.45)),
+        border: Border.all(color: amber.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.event_repeat,
-                size: 20,
-                color: AppTheme.neonAmber,
-              ),
+              Icon(Icons.event_repeat, size: 20, color: amber),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -166,12 +163,12 @@ class _AddedSummary extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
             child: Icon(
               Icons.check_circle_outline,
               size: 18,
-              color: AppTheme.neonEmerald,
+              color: context.palette.emerald,
             ),
           ),
           const SizedBox(width: 8),
@@ -278,7 +275,8 @@ class _DueRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final rule = item.rule;
-    final color = recurringTypeColor(rule.type);
+    final palette = context.palette;
+    final color = recurringTypeColor(rule.type, palette);
     final overdue = item.date.isBefore(today);
     final when = recurringDateLabel(item.date, today);
 
@@ -306,7 +304,7 @@ class _DueRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: overdue
-                        ? AppTheme.neonAmber
+                        ? palette.amber
                         : theme.colorScheme.onSurfaceVariant,
                   ),
                 ),

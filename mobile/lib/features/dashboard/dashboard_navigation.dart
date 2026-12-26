@@ -8,12 +8,13 @@ class _DashboardTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppTheme.nebula,
+        color: palette.panel,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.glassBorder),
+        border: Border.all(color: palette.border),
       ),
       child: Row(
         children: [
@@ -60,8 +61,8 @@ class _MobileDashboardNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppTheme.glassBorder)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.palette.border)),
       ),
       child: NavigationBar(
         selectedIndex: activeTab.index,
@@ -124,6 +125,7 @@ class _TabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Expanded(
       child: Semantics(
         button: true,
@@ -138,15 +140,13 @@ class _TabButton extends StatelessWidget {
             height: 48,
             decoration: BoxDecoration(
               gradient: active
-                  ? const LinearGradient(
-                      colors: [AppTheme.neonEmerald, AppTheme.neonCyan],
-                    )
+                  ? LinearGradient(colors: [palette.emerald, palette.cyan])
                   : null,
               borderRadius: BorderRadius.circular(12),
               boxShadow: active
                   ? [
                       BoxShadow(
-                        color: AppTheme.neonEmerald.withValues(alpha: 0.35),
+                        color: palette.emerald.withValues(alpha: 0.35),
                         blurRadius: 16,
                         offset: const Offset(0, 6),
                       ),
@@ -160,7 +160,7 @@ class _TabButton extends StatelessWidget {
                   icon,
                   size: 17,
                   color: active
-                      ? const Color(0xFF04231A)
+                      ? palette.onAccent
                       : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 5),
@@ -170,7 +170,7 @@ class _TabButton extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: active
-                          ? const Color(0xFF04231A)
+                          ? palette.onAccent
                           : Theme.of(context).colorScheme.onSurfaceVariant,
                       fontWeight: active ? FontWeight.w900 : FontWeight.w700,
                     ),

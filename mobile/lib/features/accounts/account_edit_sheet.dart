@@ -363,7 +363,7 @@ class _AccountEditSheetState extends State<AccountEditSheet> {
     return where;
   }
 
-  Color get _accountColor => accountTypeColor(_account.type);
+  Color get _accountColor => accountTypeColor(_account.type, context.palette);
 
   IconData get _accountIcon => accountTypeIcon(_account.type);
 
@@ -541,7 +541,7 @@ class _AccountEditSheetState extends State<AccountEditSheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       ),
                     ],
                   ],
@@ -579,7 +579,8 @@ class _ArchiveSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = archived ? AppTheme.neonEmerald : AppTheme.neonRose;
+    final palette = context.palette;
+    final color = archived ? palette.emerald : palette.rose;
     final icon = archived ? Icons.unarchive_outlined : Icons.archive_outlined;
 
     return Container(
@@ -622,7 +623,7 @@ class _ArchiveSection extends StatelessWidget {
               blockedReason!,
               key: const ValueKey('archive-blocked-reason'),
               style: theme.textTheme.bodySmall?.copyWith(
-                color: AppTheme.neonAmber,
+                color: palette.amber,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -697,11 +698,12 @@ class _ReconcilePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = context.palette;
     final color = reconciliation.matches
-        ? AppTheme.neonCyan
+        ? palette.cyan
         : reconciliation.addsMoney
-        ? AppTheme.neonEmerald
-        : AppTheme.neonRose;
+        ? palette.emerald
+        : palette.rose;
     final icon = reconciliation.matches
         ? Icons.check_circle_outline
         : reconciliation.addsMoney
@@ -787,7 +789,8 @@ class _PreviewBalance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = addMoney ? AppTheme.neonEmerald : AppTheme.neonRose;
+    final palette = context.palette;
+    final color = addMoney ? palette.emerald : palette.rose;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

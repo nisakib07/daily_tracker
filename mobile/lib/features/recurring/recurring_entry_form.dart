@@ -75,7 +75,8 @@ class _RecurringEntryFormState extends State<RecurringEntryForm> {
 
   bool get _isTransfer => widget.due.rule.isTransfer;
 
-  Color get _accent => recurringTypeColor(widget.due.rule.type);
+  Color get _accent =>
+      recurringTypeColor(widget.due.rule.type, context.palette);
 
   @override
   void initState() {
@@ -241,10 +242,10 @@ class _RecurringEntryFormState extends State<RecurringEntryForm> {
                     ),
                     const SizedBox(height: 14),
                     if (widget.accounts.isEmpty)
-                      const AppInlineNotice(
+                      AppInlineNotice(
                         icon: Icons.account_balance_wallet_outlined,
                         message: 'No accounts to use. Add one first.',
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       )
                     else ...[
                       _accountField(
@@ -305,7 +306,7 @@ class _RecurringEntryFormState extends State<RecurringEntryForm> {
                         key: const ValueKey('recurring-entry-error'),
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       ),
                     ],
                   ],

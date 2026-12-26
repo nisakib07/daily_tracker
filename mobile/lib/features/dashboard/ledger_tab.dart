@@ -26,6 +26,7 @@ class _LedgerTab extends StatelessWidget {
     final settledPeople = snapshot.people.where((person) {
       return !openPersonIds.contains(person.id);
     }).toList();
+    final palette = context.palette;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -34,7 +35,7 @@ class _LedgerTab extends StatelessWidget {
           title: 'Ledger',
           meta: '${snapshot.people.length} people',
           icon: Icons.people_alt_outlined,
-          color: AppTheme.neonAmber,
+          color: palette.amber,
         ),
         const SizedBox(height: 14),
         _LedgerNetCard(
@@ -60,11 +61,9 @@ class _LedgerTab extends StatelessWidget {
                 icon: const Icon(Icons.handshake_outlined),
                 label: const Text('Borrow'),
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: AppTheme.neonAmber.withValues(alpha: 0.12),
-                  foregroundColor: AppTheme.neonAmber,
-                  side: BorderSide(
-                    color: AppTheme.neonAmber.withValues(alpha: 0.3),
-                  ),
+                  backgroundColor: palette.amber.withValues(alpha: 0.12),
+                  foregroundColor: palette.amber,
+                  side: BorderSide(color: palette.amber.withValues(alpha: 0.3)),
                 ),
               ),
             ),
@@ -77,10 +76,10 @@ class _LedgerTab extends StatelessWidget {
                 icon: const Icon(Icons.volunteer_activism_outlined),
                 label: const Text('Lend'),
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: AppTheme.neonEmerald.withValues(alpha: 0.12),
-                  foregroundColor: AppTheme.neonEmerald,
+                  backgroundColor: palette.emerald.withValues(alpha: 0.12),
+                  foregroundColor: palette.emerald,
                   side: BorderSide(
-                    color: AppTheme.neonEmerald.withValues(alpha: 0.3),
+                    color: palette.emerald.withValues(alpha: 0.3),
                   ),
                 ),
               ),
@@ -157,10 +156,11 @@ class _LedgerNetCard extends StatelessWidget {
     final total = totalToReceive + totalToPay;
     final hasBalance = total > 0;
     final neutral = Theme.of(context).colorScheme.onSurface;
+    final palette = context.palette;
     final color = net > 0
-        ? AppTheme.neonEmerald
+        ? palette.emerald
         : net < 0
-        ? AppTheme.neonAmber
+        ? palette.amber
         : neutral;
     final label = net > 0
         ? 'owed to you'
@@ -179,7 +179,7 @@ class _LedgerNetCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [
             color.withValues(alpha: 0.1),
-            AppTheme.nebula.withValues(alpha: 0.4),
+            palette.panel.withValues(alpha: 0.4),
           ],
         ),
         borderRadius: BorderRadius.circular(20),
@@ -241,12 +241,12 @@ class _LedgerNetCard extends StatelessWidget {
                       children: [
                         Expanded(
                           flex: receiveFlex,
-                          child: Container(color: AppTheme.neonEmerald),
+                          child: Container(color: palette.emerald),
                         ),
                         Expanded(
                           flex: 1000 - receiveFlex,
                           child: Container(
-                            color: AppTheme.neonAmber.withValues(alpha: 0.6),
+                            color: palette.amber.withValues(alpha: 0.6),
                           ),
                         ),
                       ],
@@ -261,18 +261,14 @@ class _LedgerNetCard extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.call_received,
-                      size: 13,
-                      color: AppTheme.neonEmerald,
-                    ),
+                    Icon(Icons.call_received, size: 13, color: palette.emerald),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
                         'To receive ${formatMoney(totalToReceive)}',
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: AppTheme.neonEmerald),
+                            ?.copyWith(color: palette.emerald),
                       ),
                     ),
                   ],
@@ -316,7 +312,8 @@ class _LedgerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final receive = entry.netBalance > 0;
-    final color = receive ? AppTheme.neonEmerald : AppTheme.neonAmber;
+    final palette = context.palette;
+    final color = receive ? palette.emerald : palette.amber;
     final status = receive ? 'They owe you' : 'You owe';
     final action = receive ? LoanAction.receive : LoanAction.repay;
     final actionLabel = receive ? 'Receive' : 'Repay';
@@ -413,7 +410,7 @@ class _LedgerTile extends StatelessWidget {
                                   child: _MiniLedgerValue(
                                     label: 'They owe',
                                     value: formatMoney(entry.theyOwe),
-                                    color: AppTheme.neonEmerald,
+                                    color: palette.emerald,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -421,7 +418,7 @@ class _LedgerTile extends StatelessWidget {
                                   child: _MiniLedgerValue(
                                     label: 'You owe',
                                     value: formatMoney(entry.youOwe),
-                                    color: AppTheme.neonAmber,
+                                    color: palette.amber,
                                   ),
                                 ),
                               ],
@@ -487,14 +484,15 @@ class _PersonDirectoryTile extends StatelessWidget {
       if (person.phone?.isNotEmpty != true && person.note?.isNotEmpty != true)
         'No open balance',
     ].join(' | ');
-    final avatarColor = AppTheme.colorForLabel(person.name);
+    final palette = context.palette;
+    final avatarColor = palette.colorForLabel(person.name);
 
     return Semantics(
       button: true,
       label: 'View history for ${person.name}',
       child: Card(
         elevation: 8,
-        shadowColor: AppTheme.neonViolet.withValues(alpha: 0.25),
+        shadowColor: palette.violet.withValues(alpha: 0.25),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: onView,
@@ -573,8 +571,8 @@ class _PersonActionMenu extends StatelessWidget {
             onDelete();
         }
       },
-      itemBuilder: (context) => const [
-        PopupMenuItem(
+      itemBuilder: (context) => [
+        const PopupMenuItem(
           value: 'history',
           child: Row(
             children: [
@@ -584,7 +582,7 @@ class _PersonActionMenu extends StatelessWidget {
             ],
           ),
         ),
-        PopupMenuItem(
+        const PopupMenuItem(
           value: 'edit',
           child: Row(
             children: [
@@ -594,14 +592,14 @@ class _PersonActionMenu extends StatelessWidget {
             ],
           ),
         ),
-        PopupMenuDivider(),
+        const PopupMenuDivider(),
         PopupMenuItem(
           value: 'delete',
           child: Row(
             children: [
-              Icon(Icons.delete_outline, color: AppTheme.neonRose),
-              SizedBox(width: 10),
-              Text('Delete'),
+              Icon(Icons.delete_outline, color: context.palette.rose),
+              const SizedBox(width: 10),
+              const Text('Delete'),
             ],
           ),
         ),
@@ -615,10 +613,10 @@ class _SettledPeopleEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AppInlineNotice(
+    return AppInlineNotice(
       icon: Icons.info_outline,
       message: 'Every saved person currently has an open balance.',
-      color: AppTheme.neonCyan,
+      color: context.palette.cyan,
     );
   }
 }

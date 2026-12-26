@@ -9,10 +9,11 @@ Future<bool> showAppDestructiveConfirmation({
   required String confirmLabel,
   IconData icon = Icons.delete_outline,
 }) async {
+  final danger = context.palette.danger;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: Icon(icon, color: AppTheme.rose),
+      icon: Icon(icon, color: danger),
       title: Text(title, textAlign: TextAlign.center),
       content: Text(message, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,
@@ -23,7 +24,7 @@ Future<bool> showAppDestructiveConfirmation({
         ),
         FilledButton.icon(
           style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.rose,
+            backgroundColor: danger,
             foregroundColor: Colors.white,
           ),
           onPressed: () => Navigator.of(context).pop(true),
@@ -45,12 +46,14 @@ Future<bool> showAppConfirmation({
   required String message,
   required String confirmLabel,
   required IconData icon,
-  Color color = AppTheme.neonCyan,
+  Color? color,
 }) async {
+  // Cyan unless the caller picks the accent.
+  final fill = color ?? context.palette.cyan;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: Icon(icon, color: color),
+      icon: Icon(icon, color: fill),
       title: Text(title, textAlign: TextAlign.center),
       content: Text(message, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,
@@ -61,8 +64,8 @@ Future<bool> showAppConfirmation({
         ),
         FilledButton.icon(
           style: FilledButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: _labelOn(color),
+            backgroundColor: fill,
+            foregroundColor: _labelOn(fill),
           ),
           onPressed: () => Navigator.of(context).pop(true),
           icon: Icon(icon),

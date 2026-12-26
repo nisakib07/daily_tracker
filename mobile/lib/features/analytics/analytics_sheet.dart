@@ -238,7 +238,7 @@ class _AnalyticsSheetState extends State<AnalyticsSheet> {
       key: const ValueKey('analytics-early-month-hint'),
       icon: Icons.event_note_outlined,
       message: '$month has just started ($soFar).',
-      color: AppTheme.neonCyan,
+      color: context.palette.cyan,
       actionLabel: 'See ${DateFormat('MMMM').format(previous)}',
       onAction: () => _showMonth(previous),
     );
@@ -399,27 +399,29 @@ class _AnalyticsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Row(
       children: [
         Container(
           width: 46,
           height: 46,
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
+            gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [AppTheme.neonCyan, AppTheme.neonViolet],
+              colors: [palette.cyan, palette.violet],
             ),
             borderRadius: BorderRadius.circular(14),
             boxShadow: [
               BoxShadow(
-                color: AppTheme.neonCyan.withValues(alpha: 0.4),
+                color: palette.cyan.withValues(alpha: 0.4),
                 blurRadius: 18,
                 offset: const Offset(0, 6),
               ),
             ],
           ),
-          child: const Icon(Icons.analytics_outlined, color: Color(0xFF04231A)),
+          child: Icon(Icons.analytics_outlined, color: palette.onAccent),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -460,7 +462,8 @@ class _HealthScoreCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _scoreColor(health.overall);
+    final palette = context.palette;
+    final color = _scoreColor(health.overall, palette);
 
     return Card(
       key: const ValueKey('analytics-health-card'),
@@ -521,7 +524,7 @@ class _HealthScoreCard extends StatelessWidget {
                         'For ${formatMonth(health.month)}',
                         key: const ValueKey('analytics-health-month'),
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppTheme.neonCyan,
+                          color: palette.cyan,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -552,35 +555,35 @@ class _HealthScoreCard extends StatelessWidget {
             _ScoreBar(
               label: 'Savings Rate',
               icon: Icons.savings_outlined,
-              color: AppTheme.neonEmerald,
+              color: palette.emerald,
               metric: health.savingsRate,
             ),
             const SizedBox(height: 10),
             _ScoreBar(
               label: 'Budget Adherence',
               icon: Icons.track_changes,
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
               metric: health.budgetAdherence,
             ),
             const SizedBox(height: 10),
             _ScoreBar(
               label: 'Spending Consistency',
               icon: Icons.timeline,
-              color: AppTheme.neonRose,
+              color: palette.rose,
               metric: health.spendingConsistency,
             ),
             const SizedBox(height: 10),
             _ScoreBar(
               label: 'Income Stability',
               icon: Icons.trending_up,
-              color: AppTheme.neonAmber,
+              color: palette.amber,
               metric: health.incomeStability,
             ),
             const SizedBox(height: 10),
             _ScoreBar(
               label: 'Financial Cushion',
               icon: Icons.shield_outlined,
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
               metric: health.financialCushion,
             ),
           ],
@@ -689,7 +692,8 @@ class _MonthlyFlowCard extends StatelessWidget {
     final totals = report.totals;
     final saved = totals.saved;
     final savingRate = totals.income > 0 ? (saved / totals.income) * 100 : 0.0;
-    final savedColor = saved >= 0 ? AppTheme.neonEmerald : AppTheme.neonRose;
+    final palette = context.palette;
+    final savedColor = saved >= 0 ? palette.emerald : palette.rose;
     final incomeChange = report.comparison.incomeChange;
     final spendingChange = report.comparison.spendingChange;
     final changes = [
@@ -700,7 +704,7 @@ class _MonthlyFlowCard extends StatelessWidget {
     return Card(
       key: const ValueKey('analytics-flow-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonCyan.withValues(alpha: 0.35),
+      shadowColor: palette.cyan.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -710,7 +714,7 @@ class _MonthlyFlowCard extends StatelessWidget {
               icon: Icons.waterfall_chart,
               title: 'Monthly Flow',
               subtitle: report.monthLabel,
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
             ),
             const SizedBox(height: 12),
             Row(
@@ -719,7 +723,7 @@ class _MonthlyFlowCard extends StatelessWidget {
                   child: _MetricTile(
                     label: 'Income',
                     value: formatMoney(totals.income),
-                    color: AppTheme.neonEmerald,
+                    color: palette.emerald,
                     icon: Icons.south_west,
                   ),
                 ),
@@ -728,7 +732,7 @@ class _MonthlyFlowCard extends StatelessWidget {
                   child: _MetricTile(
                     label: 'Expense',
                     value: formatMoney(totals.expense),
-                    color: AppTheme.neonRose,
+                    color: palette.rose,
                     icon: Icons.north_east,
                   ),
                 ),
@@ -792,11 +796,12 @@ class _BudgetVsActualCard extends StatelessWidget {
     final lines = budget.lines;
     final shown = lines.take(5).toList();
     final used = budget.planned > 0 ? budget.spent / budget.planned : 0.0;
+    final palette = context.palette;
 
     return Card(
       key: const ValueKey('analytics-budget-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonCyan.withValues(alpha: 0.35),
+      shadowColor: palette.cyan.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -806,14 +811,14 @@ class _BudgetVsActualCard extends StatelessWidget {
               icon: Icons.track_changes,
               title: 'Budget vs Actual',
               subtitle: report.monthLabel,
-              color: AppTheme.neonCyan,
+              color: palette.cyan,
             ),
             const SizedBox(height: 12),
             if (lines.isEmpty)
               AppInlineNotice(
                 icon: Icons.track_changes,
                 message: 'No budgets set for ${formatMonth(report.month)}.',
-                color: AppTheme.neonCyan,
+                color: palette.cyan,
               )
             else ...[
               Row(
@@ -832,7 +837,7 @@ class _BudgetVsActualCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              _BudgetBar(progress: used, color: AppTheme.neonCyan),
+              _BudgetBar(progress: used, color: palette.cyan),
               const SizedBox(height: 14),
               for (final line in shown)
                 Padding(
@@ -866,7 +871,8 @@ class _BudgetLineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = AppTheme.colorForLabel(line.category);
+    final palette = context.palette;
+    final color = palette.colorForLabel(line.category);
     final over = line.spent - line.planned;
 
     return Column(
@@ -900,14 +906,14 @@ class _BudgetLineRow extends StatelessWidget {
         const SizedBox(height: 6),
         _BudgetBar(
           progress: line.planned > 0 ? line.spent / line.planned : 0,
-          color: over > 0.005 ? AppTheme.neonRose : color,
+          color: over > 0.005 ? palette.rose : color,
         ),
         if (over > 0.005) ...[
           const SizedBox(height: 4),
           Text(
             '${formatMoney(over)} over',
             style: theme.textTheme.labelSmall?.copyWith(
-              color: AppTheme.neonRose,
+              color: palette.rose,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -944,7 +950,8 @@ class _CashFlowForecastCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _forecastColor(forecast.status);
+    final palette = context.palette;
+    final color = _forecastColor(forecast.status, palette);
 
     return Card(
       key: const ValueKey('analytics-forecast-card'),
@@ -976,7 +983,7 @@ class _CashFlowForecastCard extends StatelessWidget {
                     child: _MetricTile(
                       label: 'Current balance',
                       value: formatMoney(forecast.currentBalance),
-                      color: AppTheme.neonCyan,
+                      color: palette.cyan,
                       icon: Icons.account_balance_wallet_outlined,
                     ),
                   ),
@@ -988,8 +995,8 @@ class _CashFlowForecastCard extends StatelessWidget {
                           '${forecast.avgDailyNetChange >= 0 ? '+' : '-'}'
                           '${formatMoney(forecast.avgDailyNetChange.abs())}',
                       color: forecast.avgDailyNetChange >= 0
-                          ? AppTheme.neonEmerald
-                          : AppTheme.neonRose,
+                          ? palette.emerald
+                          : palette.rose,
                       icon: forecast.avgDailyNetChange >= 0
                           ? Icons.trending_up
                           : Icons.trending_down,
@@ -1005,17 +1012,17 @@ class _CashFlowForecastCard extends StatelessWidget {
   }
 }
 
-Color _forecastColor(_ForecastStatus status) {
+Color _forecastColor(_ForecastStatus status, AppPalette palette) {
   switch (status) {
     case _ForecastStatus.growing:
     case _ForecastStatus.stable:
-      return AppTheme.neonEmerald;
+      return palette.emerald;
     case _ForecastStatus.declining:
-      return AppTheme.neonAmber;
+      return palette.amber;
     case _ForecastStatus.critical:
-      return AppTheme.neonRose;
+      return palette.rose;
     case _ForecastStatus.insufficientData:
-      return AppTheme.neonCyan;
+      return palette.cyan;
   }
 }
 
@@ -1042,10 +1049,12 @@ class _InsightsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Card(
       key: const ValueKey('analytics-insights-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonAmber.withValues(alpha: 0.35),
+      shadowColor: palette.amber.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1055,7 +1064,7 @@ class _InsightsCard extends StatelessWidget {
               icon: Icons.auto_awesome,
               title: 'Smart Insights',
               subtitle: 'For ${formatMonth(month)}',
-              color: AppTheme.neonAmber,
+              color: palette.amber,
             ),
             const SizedBox(height: 12),
             if (insights.isEmpty)
@@ -1081,17 +1090,19 @@ class _InsightTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color = insight.color(context.palette);
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: insight.color.withValues(alpha: 0.08),
-        border: Border.all(color: insight.color.withValues(alpha: 0.14)),
+        color: color.withValues(alpha: 0.08),
+        border: Border.all(color: color.withValues(alpha: 0.14)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(insight.icon, color: insight.color, size: 20),
+          Icon(insight.icon, color: color, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1124,10 +1135,10 @@ class _EmptyInsight extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AppInlineNotice(
+    return AppInlineNotice(
       icon: Icons.auto_awesome_outlined,
       message: 'Add more transactions to unlock automatic insights.',
-      color: AppTheme.neonAmber,
+      color: context.palette.amber,
     );
   }
 }
@@ -1139,28 +1150,30 @@ class _SpendCutSuggestionsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Card(
       key: const ValueKey('analytics-spend-cuts-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonEmerald.withValues(alpha: 0.35),
+      shadowColor: palette.emerald.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _CardTitle(
+            _CardTitle(
               icon: Icons.savings_outlined,
               title: 'Where You Could Save',
               subtitle: 'Based on this month and last',
-              color: AppTheme.neonEmerald,
+              color: palette.emerald,
             ),
             const SizedBox(height: 12),
             if (suggestions.isEmpty)
-              const AppInlineNotice(
+              AppInlineNotice(
                 icon: Icons.thumb_up_outlined,
                 message:
                     'No obvious cuts to suggest — your spending looks steady.',
-                color: AppTheme.neonEmerald,
+                color: palette.emerald,
               )
             else
               ...suggestions.map(
@@ -1193,21 +1206,19 @@ class _SpendCutTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTheme.neonEmerald.withValues(alpha: 0.08),
-        border: Border.all(color: AppTheme.neonEmerald.withValues(alpha: 0.14)),
+        color: palette.emerald.withValues(alpha: 0.08),
+        border: Border.all(color: palette.emerald.withValues(alpha: 0.14)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.trending_down,
-            color: AppTheme.neonEmerald,
-            size: 20,
-          ),
+          Icon(Icons.trending_down, color: palette.emerald, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1249,11 +1260,12 @@ class _CategorySpendingCard extends StatelessWidget {
         ? 1.0
         : rows.first.amount;
     final monthName = formatMonth(report.month);
+    final palette = context.palette;
 
     return Card(
       key: const ValueKey('analytics-category-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonRose.withValues(alpha: 0.35),
+      shadowColor: palette.rose.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1265,7 +1277,7 @@ class _CategorySpendingCard extends StatelessWidget {
               subtitle: report.inProgress
                   ? 'Top expense categories this month'
                   : 'Top expense categories in $monthName',
-              color: AppTheme.neonRose,
+              color: palette.rose,
             ),
             const SizedBox(height: 12),
             if (rows.isEmpty)
@@ -1274,7 +1286,7 @@ class _CategorySpendingCard extends StatelessWidget {
                 message: report.inProgress
                     ? 'No expenses this month.'
                     : 'No expenses in $monthName.',
-                color: AppTheme.neonRose,
+                color: palette.rose,
               )
             else
               for (final row in rows.take(6))
@@ -1309,7 +1321,7 @@ class _CategoryBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = maxAmount <= 0 ? 0.0 : row.amount / maxAmount;
-    final color = AppTheme.colorForLabel(row.category);
+    final color = context.palette.colorForLabel(row.category);
 
     return Column(
       children: [
@@ -1382,11 +1394,12 @@ class _SpendingHeatmapCard extends StatelessWidget {
       0,
       (max, value) => value > max ? value : max,
     );
+    final palette = context.palette;
 
     return Card(
       key: const ValueKey('analytics-heatmap-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonAmber.withValues(alpha: 0.35),
+      shadowColor: palette.amber.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1396,7 +1409,7 @@ class _SpendingHeatmapCard extends StatelessWidget {
               icon: Icons.grid_view_rounded,
               title: 'Spending Heatmap',
               subtitle: formatMonth(month),
-              color: AppTheme.neonAmber,
+              color: palette.amber,
             ),
             const SizedBox(height: 12),
             Row(
@@ -1492,6 +1505,7 @@ class _DayDetailSheet extends StatelessWidget {
       0,
       (sum, transaction) => sum + transaction.amount,
     );
+    final palette = context.palette;
 
     return SafeArea(
       child: Container(
@@ -1500,12 +1514,12 @@ class _DayDetailSheet extends StatelessWidget {
           maxHeight: MediaQuery.sizeOf(context).height * 0.75,
         ),
         decoration: BoxDecoration(
-          color: AppTheme.nebula,
+          color: palette.panel,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: AppTheme.glassBorderStrong),
+          border: Border.all(color: palette.borderStrong),
           boxShadow: [
             BoxShadow(
-              color: AppTheme.neonRose.withValues(alpha: 0.12),
+              color: palette.rose.withValues(alpha: 0.12),
               blurRadius: 36,
               offset: const Offset(0, -10),
             ),
@@ -1546,7 +1560,7 @@ class _DayDetailSheet extends StatelessWidget {
                   Text(
                     formatMoney(total),
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: AppTheme.neonRose,
+                      color: palette.rose,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -1563,7 +1577,7 @@ class _DayDetailSheet extends StatelessWidget {
                         title: 'Nothing spent this day',
                         message:
                             'Expenses recorded on this date will show up here.',
-                        color: AppTheme.neonEmerald,
+                        color: palette.emerald,
                       ),
                     )
                   : ListView.separated(
@@ -1590,6 +1604,8 @@ class _DayDetailTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       child: Row(
@@ -1598,14 +1614,10 @@ class _DayDetailTile extends StatelessWidget {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: AppTheme.neonRose.withValues(alpha: 0.12),
+              color: palette.rose.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(
-              Icons.north_east,
-              color: AppTheme.neonRose,
-              size: 18,
-            ),
+            child: Icon(Icons.north_east, color: palette.rose, size: 18),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1635,7 +1647,7 @@ class _DayDetailTile extends StatelessWidget {
           Text(
             formatMoney(transaction.amount),
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: AppTheme.neonRose,
+              color: palette.rose,
               fontWeight: FontWeight.w900,
             ),
           ),
@@ -1683,7 +1695,8 @@ class _HeatCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _heatColor(amount, maxAmount);
+    final palette = context.palette;
+    final color = _heatColor(amount, maxAmount, palette);
     return Tooltip(
       message: '$day: ${formatMoney(amount)}',
       child: Material(
@@ -1698,7 +1711,7 @@ class _HeatCell extends StatelessWidget {
               color: color,
               borderRadius: BorderRadius.circular(6),
               border: isToday
-                  ? Border.all(color: AppTheme.neonEmerald, width: 2)
+                  ? Border.all(color: palette.emerald, width: 2)
                   : null,
             ),
             child: Text(
@@ -2021,7 +2034,11 @@ class _Insight {
   final String title;
   final String description;
   final IconData icon;
-  final Color color;
+
+  /// The insight's colour in the theme's palette, picked when it's shown:
+  /// insights are worked out once and kept (some in initState, before the
+  /// theme can be read), so they can't hold one theme's colour.
+  final Color Function(AppPalette palette) color;
   final double priority;
 }
 
@@ -2192,11 +2209,11 @@ List<_Insight> _generateInsights({
 
   if (totals.isEmpty && inProgress) {
     insights.add(
-      const _Insight(
+      _Insight(
         title: 'Start tracking this month',
         description: 'Add transactions to see useful trends here.',
         icon: Icons.edit_note,
-        color: AppTheme.neonCyan,
+        color: (palette) => palette.cyan,
         priority: 10,
       ),
     );
@@ -2206,7 +2223,7 @@ List<_Insight> _generateInsights({
         title: 'Nothing recorded in $monthName',
         description: 'No income or spending was entered that month.',
         icon: Icons.event_busy_outlined,
-        color: AppTheme.neonCyan,
+        color: (palette) => palette.cyan,
         priority: 10,
       ),
     );
@@ -2221,7 +2238,7 @@ List<_Insight> _generateInsights({
         title: 'Top spending: ${top.category}',
         description: "$share's spending, ${formatMoney(top.amount)}.",
         icon: Icons.pie_chart_outline,
-        color: AppTheme.neonCyan,
+        color: (palette) => palette.cyan,
         priority: 8,
       ),
     );
@@ -2235,7 +2252,7 @@ List<_Insight> _generateInsights({
           title: 'Saving ${savingsRate.round()}% of income',
           description: 'That is a healthy buffer for the month.',
           icon: Icons.check_circle_outline,
-          color: AppTheme.neonEmerald,
+          color: (palette) => palette.emerald,
           priority: 9,
         ),
       );
@@ -2245,7 +2262,7 @@ List<_Insight> _generateInsights({
           title: 'Spending more than earning',
           description: 'Shortfall is ${formatMoney((expense - income).abs())}.',
           icon: Icons.warning_amber_rounded,
-          color: AppTheme.neonRose,
+          color: (palette) => palette.rose,
           priority: 10,
         ),
       );
@@ -2277,7 +2294,7 @@ List<_Insight> _generateInsights({
           title: 'Spending up ${change.round()}%',
           description: '$amount more than $versus.',
           icon: Icons.trending_up,
-          color: AppTheme.neonAmber,
+          color: (palette) => palette.amber,
           priority: 7,
         ),
       );
@@ -2289,7 +2306,7 @@ List<_Insight> _generateInsights({
           title: 'Spending down ${change.abs().round()}%',
           description: '$amount less than $versus.',
           icon: Icons.trending_down,
-          color: AppTheme.neonEmerald,
+          color: (palette) => palette.emerald,
           priority: 7,
         ),
       );
@@ -2314,7 +2331,7 @@ List<_Insight> _generateInsights({
               'If the rest of the month goes like last month, spending '
               'will reach about ${formatMoney(projected)}.',
           icon: Icons.lightbulb_outline,
-          color: AppTheme.neonAmber,
+          color: (palette) => palette.amber,
           priority: 5,
         ),
       );
@@ -2379,7 +2396,7 @@ _Insight? _investmentInsight(DashboardSnapshot snapshot) {
           ? '$closedNote $still is still invested.'
           : closedNote,
       icon: Icons.business_center_outlined,
-      color: net >= 0 ? AppTheme.neonEmerald : AppTheme.neonCyan,
+      color: (palette) => net >= 0 ? palette.emerald : palette.cyan,
       priority: 6,
     );
   }
@@ -2391,7 +2408,7 @@ _Insight? _investmentInsight(DashboardSnapshot snapshot) {
     title: 'Investment portfolio',
     description: 'Invested $investedText, $returnedText returned so far.',
     icon: Icons.business_center_outlined,
-    color: AppTheme.neonCyan,
+    color: (palette) => palette.cyan,
     priority: 6,
   );
 }
@@ -2421,23 +2438,23 @@ Map<String, List<TransactionRecord>> _dailyExpenseTransactions(
   return byDate;
 }
 
-Color _scoreColor(int score) {
-  if (score >= 85) return AppTheme.neonEmerald;
-  if (score >= 70) return AppTheme.neonCyan;
-  if (score >= 55) return AppTheme.neonAmber;
-  return AppTheme.neonRose;
+Color _scoreColor(int score, AppPalette palette) {
+  if (score >= 85) return palette.emerald;
+  if (score >= 70) return palette.cyan;
+  if (score >= 55) return palette.amber;
+  return palette.rose;
 }
 
-Color _heatColor(double amount, double maxAmount) {
+Color _heatColor(double amount, double maxAmount, AppPalette palette) {
   if (amount <= 0 || maxAmount <= 0) {
-    return Colors.white.withValues(alpha: 0.06);
+    return palette.foreground.withValues(alpha: 0.06);
   }
   final ratio = amount / maxAmount;
-  if (ratio < 0.2) return AppTheme.neonEmerald.withValues(alpha: 0.22);
-  if (ratio < 0.4) return AppTheme.neonAmber.withValues(alpha: 0.25);
-  if (ratio < 0.65) return AppTheme.neonAmber.withValues(alpha: 0.55);
-  if (ratio < 0.85) return AppTheme.neonRose.withValues(alpha: 0.45);
-  return AppTheme.neonRose.withValues(alpha: 0.72);
+  if (ratio < 0.2) return palette.emerald.withValues(alpha: 0.22);
+  if (ratio < 0.4) return palette.amber.withValues(alpha: 0.25);
+  if (ratio < 0.65) return palette.amber.withValues(alpha: 0.55);
+  if (ratio < 0.85) return palette.rose.withValues(alpha: 0.45);
+  return palette.rose.withValues(alpha: 0.72);
 }
 
 String _dateKey(DateTime value) {

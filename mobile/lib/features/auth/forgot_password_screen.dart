@@ -192,7 +192,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     return AppFormPage(
       title: 'Reset password',
-      accent: AppTheme.neonCyan,
+      accent: context.palette.cyan,
       child: SingleChildScrollView(
         padding: appFormContentPadding(context),
         child: switch (_step) {
@@ -209,11 +209,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppFormHeader(
+          AppFormHeader(
             title: 'Forgot your password?',
             subtitle: "Enter your email and we'll send you a reset code",
             icon: Icons.lock_reset,
-            color: AppTheme.neonCyan,
+            color: context.palette.cyan,
           ),
           const SizedBox(height: 18),
           TextFormField(
@@ -259,7 +259,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             subtitle:
                 'Enter the code we sent to $_email and choose a new password',
             icon: Icons.mark_email_read_outlined,
-            color: AppTheme.neonCyan,
+            color: context.palette.cyan,
           ),
           const SizedBox(height: 18),
           TextFormField(
@@ -279,7 +279,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               labelText: 'Reset code',
               prefixIcon: const Icon(Icons.pin_outlined),
               suffixIcon: _codeVerified
-                  ? const Icon(Icons.check_circle, color: AppTheme.neonEmerald)
+                  ? Icon(Icons.check_circle, color: context.palette.emerald)
                   : null,
             ),
             validator: (value) {
@@ -359,7 +359,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         AppInlineNotice(
           icon: Icons.info_outline,
           message: _notice!,
-          color: AppTheme.neonCyan,
+          color: context.palette.cyan,
         ),
       ],
       if (_error != null) ...[
@@ -367,7 +367,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         AppInlineNotice(
           icon: Icons.error_outline,
           message: _error!,
-          color: AppTheme.neonRose,
+          color: context.palette.rose,
         ),
       ],
     ];

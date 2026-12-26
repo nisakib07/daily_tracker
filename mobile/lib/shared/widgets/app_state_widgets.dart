@@ -8,7 +8,7 @@ class AppEmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
-    this.color = AppTheme.blue,
+    this.color,
     this.actionLabel,
     this.onAction,
     this.compact = false,
@@ -17,13 +17,14 @@ class AppEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String message;
-  final Color color;
+  final Color? color;
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? context.palette.blue;
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(compact ? 14 : 20),
@@ -85,19 +86,20 @@ class AppInlineNotice extends StatelessWidget {
     super.key,
     required this.icon,
     required this.message,
-    this.color = AppTheme.blue,
+    this.color,
     this.actionLabel,
     this.onAction,
   });
 
   final IconData icon;
   final String message;
-  final Color color;
+  final Color? color;
   final String? actionLabel;
   final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? context.palette.blue;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),

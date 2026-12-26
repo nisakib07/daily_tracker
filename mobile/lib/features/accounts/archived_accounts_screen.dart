@@ -102,7 +102,7 @@ class _ArchivedAccountsScreenState extends State<ArchivedAccountsScreen> {
                   AppInlineNotice(
                     icon: Icons.error_outline,
                     message: _error!,
-                    color: AppTheme.neonRose,
+                    color: context.palette.rose,
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -148,7 +148,7 @@ class _ArchivedAccountTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final account = item.account;
-    final color = accountTypeColor(account.type);
+    final color = accountTypeColor(account.type, context.palette);
     final archivedAt = account.archivedAt;
 
     return Container(
