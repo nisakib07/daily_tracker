@@ -139,6 +139,7 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final palette = context.palette;
     final compact = MediaQuery.sizeOf(context).width < 360;
 
     return Scaffold(
@@ -166,9 +167,7 @@ class _SignInScreenState extends State<SignInScreen> {
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                  color: AppTheme.neonEmerald.withValues(
-                                    alpha: 0.4,
-                                  ),
+                                  color: palette.emerald.withValues(alpha: 0.4),
                                   blurRadius: 20,
                                   offset: const Offset(0, 6),
                                 ),
@@ -209,9 +208,9 @@ class _SignInScreenState extends State<SignInScreen> {
                       const SizedBox(height: 24),
                       Container(
                         decoration: BoxDecoration(
-                          color: AppTheme.nebula,
+                          color: palette.panel,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppTheme.glassBorder),
+                          border: Border.all(color: palette.border),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.3),
@@ -303,7 +302,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                   AppInlineNotice(
                                     icon: Icons.error_outline,
                                     message: _error!,
-                                    color: AppTheme.neonRose,
+                                    color: palette.rose,
                                   ),
                                 ],
                                 const SizedBox(height: 18),

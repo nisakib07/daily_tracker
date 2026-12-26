@@ -70,8 +70,6 @@ enum _Stage {
   stopped,
 }
 
-const _accent = AppTheme.neonCyan;
-
 class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
   _Stage _stage = _Stage.checking;
   RestorePlan? _plan;
@@ -142,7 +140,7 @@ class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
           'in the app is changed or deleted.',
       confirmLabel: 'Restore',
       icon: Icons.settings_backup_restore,
-      color: _accent,
+      color: context.palette.cyan,
     );
     if (!confirmed || !mounted) return;
 
@@ -203,6 +201,7 @@ class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
+    final accent = context.palette.cyan;
     final Widget content = switch (_stage) {
       _Stage.checking => const _Checking(),
       _Stage.offline => AppErrorPanel(
@@ -234,7 +233,7 @@ class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
         onPressed: _close,
       ),
       _Stage.preview || _Stage.restoring => AppFormActionBar(
-        accent: _accent,
+        accent: accent,
         saveLabel: _restoreLabel(plan!),
         isSaving: _stage == _Stage.restoring,
         onCancel: _close,
@@ -256,7 +255,7 @@ class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
 
     return AppFormPage(
       title: 'Restore from backup',
-      accent: _accent,
+      accent: accent,
       isSaving: _stage == _Stage.restoring,
       closeResult: _addedAnything,
       child: Column(
@@ -270,7 +269,7 @@ class _RestoreBackupScreenState extends State<RestoreBackupScreen> {
                   title: 'Restore from backup',
                   subtitle: _backupDate(widget.backup.exportedAt),
                   icon: Icons.settings_backup_restore,
-                  color: _accent,
+                  color: accent,
                 ),
                 const SizedBox(height: 16),
                 content,
@@ -373,10 +372,10 @@ class _Preview extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         if (plan.nothingToAdd) ...[
-          const AppInlineNotice(
-            key: ValueKey('restore-nothing-to-add'),
+          AppInlineNotice(
+            key: const ValueKey('restore-nothing-to-add'),
             icon: Icons.check_circle_outline,
-            color: AppTheme.neonEmerald,
+            color: context.palette.emerald,
             message:
                 'Everything in this backup is already in the app. There is '
                 'nothing to add.',
@@ -384,10 +383,10 @@ class _Preview extends StatelessWidget {
           const SizedBox(height: 10),
         ],
         if (plan.fromAnotherAccount) ...[
-          const AppInlineNotice(
-            key: ValueKey('restore-other-account'),
+          AppInlineNotice(
+            key: const ValueKey('restore-other-account'),
             icon: Icons.person_outline,
-            color: AppTheme.neonAmber,
+            color: context.palette.amber,
             message:
                 'This backup was made in a different account. Anything still '
                 'saved in that account will not be added to this one.',
@@ -398,7 +397,7 @@ class _Preview extends StatelessWidget {
           AppInlineNotice(
             key: const ValueKey('restore-missing-links'),
             icon: Icons.link_off,
-            color: AppTheme.neonAmber,
+            color: context.palette.amber,
             message: _missingLinksNotice(plan.transactionsMissingLinks),
           ),
           const SizedBox(height: 10),
@@ -637,7 +636,7 @@ class _Finished extends StatelessWidget {
         AppEmptyState(
           key: const ValueKey('restore-finished'),
           icon: Icons.check_circle_outline,
-          color: AppTheme.neonEmerald,
+          color: context.palette.emerald,
           title: 'Restore finished',
           message: message,
           compact: true,
@@ -647,7 +646,7 @@ class _Finished extends StatelessWidget {
           AppInlineNotice(
             key: const ValueKey('restore-left-out'),
             icon: Icons.link_off,
-            color: AppTheme.neonAmber,
+            color: context.palette.amber,
             message:
                 '${BackupTable.transactions.count(leftOut)} could not be '
                 'added: an account, person or investment '
@@ -672,7 +671,7 @@ class _Stopped extends StatelessWidget {
     return AppEmptyState(
       key: const ValueKey('restore-stopped'),
       icon: Icons.cloud_off_outlined,
-      color: AppTheme.neonRose,
+      color: context.palette.rose,
       title: 'Restore stopped',
       message: [
         ?error,
@@ -700,6 +699,7 @@ class _SingleAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 360;
+    final accent = context.palette.cyan;
     return Container(
       padding: EdgeInsets.fromLTRB(
         compact ? 12 : 18,
@@ -716,8 +716,8 @@ class _SingleAction extends StatelessWidget {
       child: FilledButton.icon(
         onPressed: onPressed,
         style: FilledButton.styleFrom(
-          backgroundColor: _accent,
-          foregroundColor: appFormLabelColor(_accent),
+          backgroundColor: accent,
+          foregroundColor: appFormLabelColor(accent),
         ),
         icon: Icon(icon),
         label: Text(label),

@@ -135,11 +135,14 @@ class _RecurringRuleFormState extends State<RecurringRuleForm> {
 
   bool get _isIncome => _type == 'income';
 
-  Color get _accent => _isIncome
-      ? AppTheme.neonEmerald
-      : _isTransfer
-      ? AppTheme.neonCyan
-      : AppTheme.neonRose;
+  Color get _accent {
+    final palette = context.palette;
+    return _isIncome
+        ? palette.emerald
+        : _isTransfer
+        ? palette.cyan
+        : palette.rose;
+  }
 
   @override
   void initState() {
@@ -407,12 +410,12 @@ class _RecurringRuleFormState extends State<RecurringRuleForm> {
                     ),
                     const SizedBox(height: 14),
                     if (widget.accounts.isEmpty)
-                      const AppInlineNotice(
+                      AppInlineNotice(
                         icon: Icons.account_balance_wallet_outlined,
                         message:
                             'No accounts to use. Add one from Your accounts '
                             'on the dashboard first.',
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       )
                     else ...[
                       _AccountField(
@@ -427,10 +430,10 @@ class _RecurringRuleFormState extends State<RecurringRuleForm> {
                       if (_isTransfer) ...[
                         const SizedBox(height: 12),
                         if (widget.accounts.length < 2)
-                          const AppInlineNotice(
+                          AppInlineNotice(
                             icon: Icons.swap_horiz,
                             message: 'A transfer needs at least two accounts.',
-                            color: AppTheme.neonCyan,
+                            color: context.palette.cyan,
                           )
                         else
                           _AccountField(
@@ -626,7 +629,7 @@ class _RecurringRuleFormState extends State<RecurringRuleForm> {
                         key: const ValueKey('recurring-form-error'),
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       ),
                     ],
                   ],

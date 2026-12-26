@@ -30,7 +30,7 @@ void main() {
         drag: const Offset(-60, 0),
         label: 'Delete',
         icon: Icons.delete_outline,
-        fill: AppTheme.neonRose,
+        fill: AppPalette.light.rose,
       );
       await _expectReadable(
         tester,
@@ -38,7 +38,7 @@ void main() {
         drag: const Offset(60, 0),
         label: 'Edit',
         icon: Icons.edit_outlined,
-        fill: AppTheme.neonCyan,
+        fill: AppPalette.light.cyan,
       );
       expect(find.byType(AlertDialog), findsNothing);
       expect(tester.takeException(), isNull);

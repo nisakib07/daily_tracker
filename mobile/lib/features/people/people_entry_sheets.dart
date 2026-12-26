@@ -158,9 +158,10 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppFormPage(
       title: 'Add Person',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -174,11 +175,11 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
                 padding: appFormContentPadding(context),
                 child: Column(
                   children: [
-                    const AppFormHeader(
+                    AppFormHeader(
                       title: 'Add Person',
                       subtitle: 'For lending, borrowing, and repayments',
                       icon: Icons.person_add_alt_1,
-                      color: AppTheme.neonCyan,
+                      color: palette.cyan,
                     ),
                     const SizedBox(height: 18),
                     TextFormField(
@@ -227,7 +228,7 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: palette.rose,
                       ),
                     ],
                   ],
@@ -235,7 +236,7 @@ class _PersonEntrySheetState extends State<PersonEntrySheet> {
               ),
             ),
             AppFormActionBar(
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
               saveLabel: 'Add Person',
               isSaving: _isSaving,
               onCancel: () => Navigator.of(context).maybePop(false),
@@ -330,9 +331,10 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppFormPage(
       title: 'Edit Person',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       child: Form(
@@ -346,11 +348,11 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
                 padding: appFormContentPadding(context),
                 child: Column(
                   children: [
-                    const AppFormHeader(
+                    AppFormHeader(
                       title: 'Edit Person',
                       subtitle: 'Update their contact details',
                       icon: Icons.manage_accounts_outlined,
-                      color: AppTheme.neonCyan,
+                      color: palette.cyan,
                     ),
                     const SizedBox(height: 18),
                     TextFormField(
@@ -400,7 +402,7 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: palette.rose,
                       ),
                     ],
                   ],
@@ -408,7 +410,7 @@ class _PersonEditSheetState extends State<PersonEditSheet> {
               ),
             ),
             AppFormActionBar(
-              accent: AppTheme.neonCyan,
+              accent: palette.cyan,
               saveLabel: 'Save Changes',
               isSaving: _isSaving,
               onCancel: () => Navigator.of(context).maybePop(false),
@@ -517,12 +519,15 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
     LoanAction.receive => 'Someone pays you back',
   };
 
-  Color get _color => switch (widget.action) {
-    LoanAction.borrow => AppTheme.neonAmber,
-    LoanAction.lend => AppTheme.neonCyan,
-    LoanAction.repay => AppTheme.neonRose,
-    LoanAction.receive => AppTheme.neonEmerald,
-  };
+  Color get _color {
+    final palette = context.palette;
+    return switch (widget.action) {
+      LoanAction.borrow => palette.amber,
+      LoanAction.lend => palette.cyan,
+      LoanAction.repay => palette.rose,
+      LoanAction.receive => palette.emerald,
+    };
+  }
 
   IconData get _icon => switch (widget.action) {
     LoanAction.borrow => Icons.handshake_outlined,
@@ -753,7 +758,7 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
                       AppInlineNotice(
                         icon: Icons.info_outline,
                         message: warning,
-                        color: AppTheme.neonAmber,
+                        color: context.palette.amber,
                       ),
                     ],
                     const SizedBox(height: 12),
@@ -789,7 +794,7 @@ class _LoanEntrySheetState extends State<LoanEntrySheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: context.palette.rose,
                       ),
                     ],
                   ],
@@ -834,7 +839,8 @@ class PersonHistorySheet extends StatelessWidget {
     }).toList()..sort((a, b) => b.displayDate.compareTo(a.displayDate));
     final summary = LoanPosition.from(rows);
     final receive = summary.netBalance >= 0;
-    final color = receive ? AppTheme.neonEmerald : AppTheme.neonAmber;
+    final palette = context.palette;
+    final color = receive ? palette.emerald : palette.amber;
     final status = receive ? 'They owe you' : 'You owe';
 
     return AppFormPage(
@@ -952,7 +958,7 @@ class _HistoryBalanceCard extends StatelessWidget {
                 child: _BalanceMiniStat(
                   label: 'They owe',
                   value: formatMoney(theyOwe),
-                  color: AppTheme.neonEmerald,
+                  color: context.palette.emerald,
                 ),
               ),
               const SizedBox(width: 8),
@@ -960,7 +966,7 @@ class _HistoryBalanceCard extends StatelessWidget {
                 child: _BalanceMiniStat(
                   label: 'You owe',
                   value: formatMoney(youOwe),
-                  color: AppTheme.neonAmber,
+                  color: context.palette.amber,
                 ),
               ),
             ],
@@ -1024,7 +1030,7 @@ class _PersonHistoryTile extends StatelessWidget {
     // Same sign and colour as the transaction has in Activity: lending and
     // repaying take money out (-, rose), borrowing and getting paid back
     // bring it in (+, emerald).
-    final color = transactionColor(transaction);
+    final color = transactionColor(transaction, context.palette);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1088,11 +1094,11 @@ class _HistoryEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AppEmptyState(
+    return AppEmptyState(
       icon: Icons.history,
       title: 'No loan history yet',
       message: 'Borrowing and lending activity for this person will show here.',
-      color: AppTheme.neonAmber,
+      color: context.palette.amber,
       compact: true,
     );
   }
@@ -1160,7 +1166,7 @@ class _DuplicateNameNotice extends StatelessWidget {
             message:
                 'You already have someone called ${value.text.trim()}. Add a '
                 'phone number or note so you can tell them apart.',
-            color: AppTheme.neonAmber,
+            color: context.palette.amber,
           ),
         );
       },

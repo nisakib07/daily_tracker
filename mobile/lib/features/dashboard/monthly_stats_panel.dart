@@ -35,7 +35,8 @@ class _MonthlyStatsPanel extends StatelessWidget {
     // in rose, where it used to read as a green 0%.
     final savingsRate = income > 0 ? (net / income) * 100 : 0.0;
     final overspent = net < 0;
-    final savingsColor = overspent ? AppTheme.neonRose : AppTheme.neonEmerald;
+    final palette = context.palette;
+    final savingsColor = overspent ? palette.rose : palette.emerald;
 
     // Cash carried forward from before this month: unlike income/expense
     // above, this includes loan and investment cash flows since it tracks
@@ -61,7 +62,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
 
     return Card(
       elevation: 10,
-      shadowColor: AppTheme.neonCyan.withValues(alpha: 0.3),
+      shadowColor: palette.cyan.withValues(alpha: 0.3),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -72,12 +73,12 @@ class _MonthlyStatsPanel extends StatelessWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: AppTheme.neonCyan.withValues(alpha: 0.14),
+                    color: palette.cyan.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.calendar_month_outlined,
-                    color: AppTheme.neonCyan,
+                    color: palette.cyan,
                     size: 19,
                   ),
                 ),
@@ -127,7 +128,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
                   child: _StatTile(
                     label: 'Opening Balance',
                     value: openingBalance,
-                    color: AppTheme.neonViolet,
+                    color: palette.violet,
                     icon: Icons.account_balance_wallet_outlined,
                   ),
                 ),
@@ -137,7 +138,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
                     key: const ValueKey('monthly-stat-income'),
                     label: 'Income',
                     value: income,
-                    color: AppTheme.neonEmerald,
+                    color: palette.emerald,
                     icon: Icons.trending_up,
                   ),
                 ),
@@ -151,7 +152,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
                     key: const ValueKey('monthly-stat-expense'),
                     label: 'Expense',
                     value: expense,
-                    color: AppTheme.neonRose,
+                    color: palette.rose,
                     icon: Icons.trending_down,
                   ),
                 ),
@@ -160,7 +161,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
                   child: _StatTile(
                     label: 'Net',
                     value: net,
-                    color: net >= 0 ? AppTheme.neonCyan : AppTheme.neonAmber,
+                    color: net >= 0 ? palette.cyan : palette.amber,
                     icon: Icons.account_balance,
                   ),
                 ),

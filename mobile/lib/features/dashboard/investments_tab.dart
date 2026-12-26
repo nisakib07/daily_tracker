@@ -39,7 +39,7 @@ class _InvestmentsTab extends StatelessWidget {
           title: 'Investments',
           meta: '${summary.activeCount} active',
           icon: Icons.trending_up_rounded,
-          color: AppTheme.neonCyan,
+          color: context.palette.cyan,
         ),
         const SizedBox(height: 14),
         _InvestmentSummaryCard(summary: summary),
@@ -92,7 +92,7 @@ class _EmptyInvestmentState extends StatelessWidget {
       title: 'No investments yet',
       message:
           'Track invested capital and returned money without mixing it into income or expenses.',
-      color: AppTheme.neonCyan,
+      color: context.palette.cyan,
       actionLabel: 'Add First Investment',
       onAction: onNewInvestment,
     );
@@ -108,11 +108,12 @@ class _InvestmentSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     // Profit or loss only exists once an investment is closed. Until then
     // the headline is the money still invested, never a loss.
+    final palette = context.palette;
     final realized = summary.closedCount > 0;
     final profit = summary.realizedProfitLoss >= 0;
     final color = realized
-        ? (profit ? AppTheme.neonEmerald : AppTheme.neonRose)
-        : AppTheme.neonCyan;
+        ? (profit ? palette.emerald : palette.rose)
+        : palette.cyan;
     final plural = summary.closedCount == 1 ? '' : 's';
     final closed = '${summary.closedCount} closed investment$plural';
     final stillInvested = formatMoney(summary.stillInvested);
@@ -139,13 +140,13 @@ class _InvestmentSummaryCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.analytics_outlined, color: AppTheme.neonCyan),
+                Icon(Icons.analytics_outlined, color: palette.cyan),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Investment Portfolio',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      color: AppTheme.neonCyan,
+                      color: palette.cyan,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -213,7 +214,7 @@ class _InvestmentSummaryCard extends StatelessWidget {
                   child: _InvestmentMetric(
                     label: 'Invested',
                     value: formatMoney(summary.totalInvested),
-                    color: AppTheme.neonViolet,
+                    color: palette.violet,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -221,7 +222,7 @@ class _InvestmentSummaryCard extends StatelessWidget {
                   child: _InvestmentMetric(
                     label: 'Returns',
                     value: formatMoney(summary.totalReturns),
-                    color: AppTheme.neonEmerald,
+                    color: palette.emerald,
                   ),
                 ),
               ],
@@ -305,14 +306,15 @@ class _InvestmentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final active = card.active;
     final profit = card.profitLoss >= 0;
     final estimate = card.estimate;
     final accent = active
-        ? AppTheme.neonCyan
+        ? palette.cyan
         : profit
-        ? AppTheme.neonEmerald
-        : AppTheme.neonRose;
+        ? palette.emerald
+        : palette.rose;
     // An active investment's money is still invested, not lost, so it shows
     // what's still in and what has come back instead of a profit or loss.
     // With a current value typed in, that value shows instead, and the
@@ -328,10 +330,10 @@ class _InvestmentTile extends StatelessWidget {
         ? formatMoney(estimate.value)
         : formatMoney(card.stillInvested);
     final thirdColor = active
-        ? AppTheme.neonViolet
+        ? palette.violet
         : profit
-        ? AppTheme.neonEmerald
-        : AppTheme.neonRose;
+        ? palette.emerald
+        : palette.rose;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final String footnote;
     final Color footnoteColor;
@@ -340,7 +342,7 @@ class _InvestmentTile extends StatelessWidget {
       footnote =
           'Estimated $kind ${formatEstimate(estimate)} as of '
           '${formatShortDate(estimate.asOf)}';
-      footnoteColor = estimate.gain ? AppTheme.neonEmerald : AppTheme.neonRose;
+      footnoteColor = estimate.gain ? palette.emerald : palette.rose;
     } else if (card.totalInvested <= 0) {
       footnote = 'No funds yet';
       footnoteColor = muted;
@@ -350,7 +352,7 @@ class _InvestmentTile extends StatelessWidget {
       footnoteColor = muted;
     } else {
       footnote = '${profit ? '+' : ''}${card.roi.toStringAsFixed(1)}% ROI';
-      footnoteColor = profit ? AppTheme.neonEmerald : AppTheme.neonRose;
+      footnoteColor = profit ? palette.emerald : palette.rose;
     }
 
     return Card(
@@ -398,7 +400,7 @@ class _InvestmentTile extends StatelessWidget {
                               _InvestmentStatusBadge(
                                 label: card.investment.status,
                                 color: active
-                                    ? AppTheme.neonCyan
+                                    ? palette.cyan
                                     : Theme.of(
                                         context,
                                       ).colorScheme.onSurfaceVariant,
@@ -477,13 +479,13 @@ class _InvestmentTile extends StatelessWidget {
                             children: [
                               Icon(
                                 Icons.delete_outline,
-                                color: AppTheme.neonRose,
+                                color: palette.rose,
                                 size: 18,
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 'Delete',
-                                style: TextStyle(color: AppTheme.neonRose),
+                                style: TextStyle(color: palette.rose),
                               ),
                             ],
                           ),
@@ -499,7 +501,7 @@ class _InvestmentTile extends StatelessWidget {
                       child: _MiniInvestmentValue(
                         label: 'Invested',
                         value: formatMoney(card.totalInvested),
-                        color: AppTheme.neonCyan,
+                        color: palette.cyan,
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -507,7 +509,7 @@ class _InvestmentTile extends StatelessWidget {
                       child: _MiniInvestmentValue(
                         label: 'Returns',
                         value: formatMoney(card.totalReturns),
-                        color: AppTheme.neonEmerald,
+                        color: palette.emerald,
                       ),
                     ),
                     const SizedBox(width: 8),

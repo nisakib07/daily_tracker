@@ -287,9 +287,9 @@ class _AppLockSplash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: AppTheme.voidBlack,
-      body: SizedBox.shrink(),
+    return Scaffold(
+      backgroundColor: context.palette.canvas,
+      body: const SizedBox.shrink(),
     );
   }
 }
@@ -322,6 +322,7 @@ class _LockScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final mutedColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    final palette = context.palette;
     final busy = isAuthenticating || isSigningOut;
 
     final List<Widget> content;
@@ -348,7 +349,7 @@ class _LockScreen extends StatelessWidget {
           width: double.infinity,
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.rose,
+              backgroundColor: palette.danger,
               foregroundColor: Colors.white,
             ),
             onPressed: busy ? null : onSignOut,
@@ -397,57 +398,52 @@ class _LockScreen extends StatelessWidget {
       ];
     }
 
-    return Theme(
-      data: AppTheme.dark(),
-      child: Scaffold(
-        body: Stack(
-          children: [
-            const Positioned.fill(child: AuroraBackground()),
-            SafeArea(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 84,
-                          height: 84,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [AppTheme.neonEmerald, AppTheme.neonCyan],
+    return Scaffold(
+      body: Stack(
+        children: [
+          const Positioned.fill(child: AuroraBackground()),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [palette.emerald, palette.cyan],
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: palette.emerald.withValues(alpha: 0.4),
+                              blurRadius: 28,
+                              offset: const Offset(0, 10),
                             ),
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.neonEmerald.withValues(
-                                  alpha: 0.4,
-                                ),
-                                blurRadius: 28,
-                                offset: const Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.lock_outline,
-                            color: Color(0xFF04231A),
-                            size: 38,
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: 24),
-                        ...content,
-                      ],
-                    ),
+                        child: Icon(
+                          Icons.lock_outline,
+                          color: palette.onAccent,
+                          size: 38,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      ...content,
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

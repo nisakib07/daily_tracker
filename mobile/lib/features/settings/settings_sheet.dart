@@ -648,7 +648,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('restore-file-problem'),
-        icon: const Icon(Icons.error_outline, color: AppTheme.neonRose),
+        icon: Icon(Icons.error_outline, color: context.palette.rose),
         title: const Text(
           "Can't restore this file",
           textAlign: TextAlign.center,
@@ -738,7 +738,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                                 title: 'Income Categories',
                                 subtitle: 'Tap one to rename it',
                                 icon: Icons.south_west,
-                                color: AppTheme.neonEmerald,
+                                color: context.palette.emerald,
                                 controller: _incomeController,
                                 categories: _incomeCategories,
                                 emptyText:
@@ -766,7 +766,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                                 title: 'Expense Categories',
                                 subtitle: 'Tap one to rename it',
                                 icon: Icons.north_east,
-                                color: AppTheme.neonRose,
+                                color: context.palette.rose,
                                 controller: _expenseController,
                                 categories: _expenseCategories,
                                 emptyText:
@@ -844,9 +844,10 @@ class _RecurringSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final amber = context.palette.amber;
     return Card(
       elevation: 8,
-      shadowColor: AppTheme.neonAmber.withValues(alpha: 0.25),
+      shadowColor: amber.withValues(alpha: 0.25),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
@@ -855,14 +856,10 @@ class _RecurringSection extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: AppTheme.neonAmber.withValues(alpha: 0.14),
+                color: amber.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(
-                Icons.event_repeat,
-                color: AppTheme.neonAmber,
-                size: 18,
-              ),
+              child: Icon(Icons.event_repeat, color: amber, size: 18),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -930,9 +927,10 @@ class _DataExportSection extends StatelessWidget {
       );
     }
 
+    final cyan = context.palette.cyan;
     return Card(
       elevation: 8,
-      shadowColor: AppTheme.neonCyan.withValues(alpha: 0.25),
+      shadowColor: cyan.withValues(alpha: 0.25),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -944,14 +942,10 @@ class _DataExportSection extends StatelessWidget {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: AppTheme.neonCyan.withValues(alpha: 0.14),
+                    color: cyan.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
-                    Icons.download_outlined,
-                    color: AppTheme.neonCyan,
-                    size: 18,
-                  ),
+                  child: Icon(Icons.download_outlined, color: cyan, size: 18),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1019,17 +1013,18 @@ class _SettingsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF162447), Color(0xFF0D1220)],
+          colors: palette.headerGradient,
         ),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.glassBorderStrong),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Row(
         children: [
@@ -1037,21 +1032,21 @@ class _SettingsHeader extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [AppTheme.neonViolet, AppTheme.neonCyan],
+                colors: [palette.violet, palette.cyan],
               ),
               borderRadius: BorderRadius.circular(14),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.neonViolet.withValues(alpha: 0.4),
+                  color: palette.violet.withValues(alpha: 0.4),
                   blurRadius: 18,
                   offset: const Offset(0, 6),
                 ),
               ],
             ),
-            child: const Icon(Icons.tune, color: Color(0xFF04231A)),
+            child: Icon(Icons.tune, color: palette.onAccent),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1063,7 +1058,7 @@ class _SettingsHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Colors.white,
+                    color: palette.foreground,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -1072,7 +1067,7 @@ class _SettingsHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.7),
+                    color: palette.subtleForeground(0.7),
                   ),
                 ),
               ],
@@ -1092,18 +1087,15 @@ class _AppearanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cyan = context.palette.cyan;
     final icon = Container(
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: AppTheme.neonCyan.withValues(alpha: 0.14),
+        color: cyan.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: const Icon(
-        Icons.dark_mode_outlined,
-        color: AppTheme.neonCyan,
-        size: 18,
-      ),
+      child: Icon(Icons.dark_mode_outlined, color: cyan, size: 18),
     );
 
     final labels = Column(
@@ -1149,7 +1141,7 @@ class _AppearanceSection extends StatelessWidget {
 
     return Card(
       elevation: 8,
-      shadowColor: AppTheme.neonCyan.withValues(alpha: 0.25),
+      shadowColor: cyan.withValues(alpha: 0.25),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: LayoutBuilder(
@@ -1194,10 +1186,11 @@ class _SecuritySection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lock = ref.watch(appLockProvider);
     final reminder = ref.watch(dailyReminderProvider);
+    final violet = context.palette.violet;
 
     return Card(
       elevation: 8,
-      shadowColor: AppTheme.neonViolet.withValues(alpha: 0.25),
+      shadowColor: violet.withValues(alpha: 0.25),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1209,14 +1202,10 @@ class _SecuritySection extends ConsumerWidget {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: AppTheme.neonViolet.withValues(alpha: 0.14),
+                    color: violet.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
-                    Icons.shield_outlined,
-                    color: AppTheme.neonViolet,
-                    size: 18,
-                  ),
+                  child: Icon(Icons.shield_outlined, color: violet, size: 18),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1329,7 +1318,7 @@ class _SecurityToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = enabled
-        ? AppTheme.neonViolet
+        ? context.palette.violet
         : Theme.of(context).colorScheme.onSurfaceVariant;
 
     final row = Row(
@@ -1411,7 +1400,7 @@ class _SettingsError extends StatelessWidget {
     return AppInlineNotice(
       icon: Icons.error_outline,
       message: message,
-      color: AppTheme.neonRose,
+      color: context.palette.rose,
     );
   }
 }
@@ -1773,7 +1762,7 @@ class _QuickAddSettingsSection extends StatefulWidget {
 }
 
 class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
-  static const _color = AppTheme.neonAmber;
+  Color get _color => context.palette.amber;
 
   final _subCategoryController = TextEditingController();
   final _amountController = TextEditingController();
@@ -1933,11 +1922,7 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
                     color: _color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
-                    Icons.bolt_outlined,
-                    color: _color,
-                    size: 18,
-                  ),
+                  child: Icon(Icons.bolt_outlined, color: _color, size: 18),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1983,11 +1968,11 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
             ),
             const SizedBox(height: 12),
             if (widget.accounts.isEmpty)
-              const AppInlineNotice(
+              AppInlineNotice(
                 icon: Icons.account_balance_wallet_outlined,
                 message:
                     'Add an account from the dashboard first to create quick add shortcuts.',
-                color: AppTheme.neonRose,
+                color: context.palette.rose,
               )
             else ...[
               TextField(
@@ -2142,11 +2127,7 @@ class _QuickAddSettingsSectionState extends State<_QuickAddSettingsSection> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.bolt_outlined,
-                              size: 18,
-                              color: _color,
-                            ),
+                            Icon(Icons.bolt_outlined, size: 18, color: _color),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(

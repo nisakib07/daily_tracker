@@ -77,7 +77,7 @@ void main() {
       await _scrollTo(tester, rate);
       final text = tester.widget<Text>(rate);
       expect(text.data, '-45%');
-      expect(text.style?.color, AppTheme.neonRose);
+      expect(text.style?.color, AppPalette.light.rose);
       expect(find.text('Savings rate (overspent)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -96,7 +96,7 @@ void main() {
     await _scrollTo(tester, rate);
     final text = tester.widget<Text>(rate);
     expect(text.data, '70%');
-    expect(text.style?.color, AppTheme.neonEmerald);
+    expect(text.style?.color, AppPalette.light.emerald);
     expect(find.text('Savings rate'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

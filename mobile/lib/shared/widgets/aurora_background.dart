@@ -2,13 +2,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 
-/// Soft glowing gradient blobs over the dark neon canvas. Purely decorative
-/// — place behind screen content with `Positioned.fill` inside a `Stack`.
+/// Soft glowing gradient blobs over the canvas. Purely decorative — place
+/// behind screen content with `Positioned.fill` inside a `Stack`.
 class AuroraBackground extends StatelessWidget {
   const AuroraBackground({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    // The deep light-theme accents would be heavy at the dark theme's
+    // strength, so the light canvas gets a fainter wash.
+    final strength = palette.isDark ? 0.24 : 0.1;
     return IgnorePointer(
       child: ClipRect(
         child: Stack(
@@ -16,17 +20,17 @@ class AuroraBackground extends StatelessWidget {
             Positioned(
               top: -140,
               left: -90,
-              child: _glowBlob(AppTheme.neonEmerald, 340),
+              child: _glowBlob(palette.emerald, 340, strength),
             ),
             Positioned(
               top: -80,
               right: -120,
-              child: _glowBlob(AppTheme.neonViolet, 300),
+              child: _glowBlob(palette.violet, 300, strength),
             ),
             Positioned(
               bottom: -160,
               left: -70,
-              child: _glowBlob(AppTheme.neonCyan, 280),
+              child: _glowBlob(palette.cyan, 280, strength),
             ),
           ],
         ),
@@ -34,14 +38,17 @@ class AuroraBackground extends StatelessWidget {
     );
   }
 
-  Widget _glowBlob(Color color, double size) {
+  Widget _glowBlob(Color color, double size, double strength) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [color.withValues(alpha: 0.24), color.withValues(alpha: 0)],
+          colors: [
+            color.withValues(alpha: strength),
+            color.withValues(alpha: 0),
+          ],
         ),
       ),
     );

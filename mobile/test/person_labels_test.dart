@@ -85,10 +85,10 @@ void main() {
 
       // Money that left you is negative and rose, as in Activity; money
       // that came in is positive and emerald.
-      _expectAmount(tester, 'lend', '-৳500', AppTheme.neonRose);
-      _expectAmount(tester, 'repay', '-৳100', AppTheme.neonRose);
-      _expectAmount(tester, 'borrow', '৳300', AppTheme.neonEmerald);
-      _expectAmount(tester, 'receive', '৳200', AppTheme.neonEmerald);
+      _expectAmount(tester, 'lend', '-৳500', AppPalette.light.rose);
+      _expectAmount(tester, 'repay', '-৳100', AppPalette.light.rose);
+      _expectAmount(tester, 'borrow', '৳300', AppPalette.light.emerald);
+      _expectAmount(tester, 'receive', '৳200', AppPalette.light.emerald);
       expect(tester.takeException(), isNull);
     });
 

@@ -156,9 +156,10 @@ class _ConfirmEmailScreenState extends State<ConfirmEmailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppFormPage(
       title: 'Confirm your email',
-      accent: AppTheme.neonEmerald,
+      accent: palette.emerald,
       child: SingleChildScrollView(
         padding: appFormContentPadding(context),
         child: Form(
@@ -172,7 +173,7 @@ class _ConfirmEmailScreenState extends State<ConfirmEmailScreen> {
                     'Enter the code we sent to ${widget.email} to finish '
                     'creating your account',
                 icon: Icons.mark_email_unread_outlined,
-                color: AppTheme.neonEmerald,
+                color: palette.emerald,
               ),
               const SizedBox(height: 18),
               TextFormField(
@@ -202,7 +203,7 @@ class _ConfirmEmailScreenState extends State<ConfirmEmailScreen> {
                 AppInlineNotice(
                   icon: Icons.info_outline,
                   message: _notice!,
-                  color: AppTheme.neonCyan,
+                  color: palette.cyan,
                 ),
               ],
               if (_error != null) ...[
@@ -210,7 +211,7 @@ class _ConfirmEmailScreenState extends State<ConfirmEmailScreen> {
                 AppInlineNotice(
                   icon: Icons.error_outline,
                   message: _error!,
-                  color: AppTheme.neonRose,
+                  color: palette.rose,
                 ),
               ],
               const SizedBox(height: 18),

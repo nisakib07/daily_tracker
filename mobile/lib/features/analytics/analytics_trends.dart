@@ -58,6 +58,7 @@ class _TrendsCardState extends State<_TrendsCard> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final palette = context.palette;
     final colors = _TrendColors.of(context);
     final months = widget.history.monthsEnding(widget.month, widget.monthCount);
     final focused = _focused ?? widget.month;
@@ -107,7 +108,7 @@ class _TrendsCardState extends State<_TrendsCard> {
     return Card(
       key: const ValueKey('analytics-trends-card'),
       elevation: 10,
-      shadowColor: AppTheme.neonViolet.withValues(alpha: 0.35),
+      shadowColor: palette.violet.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -118,7 +119,7 @@ class _TrendsCardState extends State<_TrendsCard> {
               title: 'Trends',
               subtitle:
                   '${widget.monthCount} months to ${formatMonth(widget.month)}',
-              color: AppTheme.neonViolet,
+              color: palette.violet,
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -198,10 +199,10 @@ class _TrendsCardState extends State<_TrendsCard> {
             ),
             const SizedBox(height: 6),
             if (category == null)
-              const AppInlineNotice(
+              AppInlineNotice(
                 icon: Icons.receipt_long_outlined,
                 message: 'No spending in these months yet.',
-                color: AppTheme.neonRose,
+                color: palette.rose,
               )
             else ...[
               DropdownButton<String>(
@@ -233,7 +234,7 @@ class _TrendsCardState extends State<_TrendsCard> {
                 months: [for (final item in months) item.month],
                 series: [
                   _TrendSeries(
-                    color: AppTheme.colorForLabel(category),
+                    color: palette.colorForLabel(category),
                     values: [for (final item in months) item.spentIn(category)],
                   ),
                 ],
@@ -289,15 +290,13 @@ String _categoryTrendLabel(
 }
 
 /// Income and spending colours: the app's green and red for money in and
-/// out, in the neon shades on the dark theme.
+/// out, in the theme's palette (the neon shades on the dark theme).
 class _TrendColors {
   const _TrendColors(this.income, this.spending);
 
   factory _TrendColors.of(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return dark
-        ? const _TrendColors(AppTheme.neonEmerald, AppTheme.neonRose)
-        : const _TrendColors(AppTheme.emerald, AppTheme.rose);
+    final palette = context.palette;
+    return _TrendColors(palette.emerald, palette.rose);
   }
 
   final Color income;

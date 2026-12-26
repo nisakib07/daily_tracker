@@ -204,11 +204,11 @@ class _RecurringScreenState extends State<RecurringScreen> {
                   ),
                   const SizedBox(height: 12),
                   if (!available) ...[
-                    const AppInlineNotice(
-                      key: ValueKey('recurring-needs-update'),
+                    AppInlineNotice(
+                      key: const ValueKey('recurring-needs-update'),
                       icon: Icons.system_update_alt,
                       message: needsMigration010,
-                      color: AppTheme.neonAmber,
+                      color: context.palette.amber,
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -224,7 +224,7 @@ class _RecurringScreenState extends State<RecurringScreen> {
                       key: const ValueKey('recurring-error'),
                       icon: Icons.error_outline,
                       message: _error!,
-                      color: AppTheme.neonRose,
+                      color: context.palette.rose,
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -263,11 +263,11 @@ class _RecurringScreenState extends State<RecurringScreen> {
   }
 }
 
-Color recurringTypeColor(String type) {
+Color recurringTypeColor(String type, AppPalette palette) {
   return switch (type) {
-    'income' => AppTheme.neonEmerald,
-    'transfer' => AppTheme.neonCyan,
-    _ => AppTheme.neonRose,
+    'income' => palette.emerald,
+    'transfer' => palette.cyan,
+    _ => palette.rose,
   };
 }
 
@@ -336,11 +336,12 @@ class _RecurringRuleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final rule = state.rule;
-    final color = recurringTypeColor(rule.type);
+    final palette = context.palette;
+    final color = recurringTypeColor(rule.type, palette);
     final dimmed = !state.runs;
     final statusColor = switch (state.block) {
       RecurringBlock.archivedAccount ||
-      RecurringBlock.missingAccount => AppTheme.neonAmber,
+      RecurringBlock.missingAccount => palette.amber,
       RecurringBlock.paused => theme.colorScheme.onSurfaceVariant,
       RecurringBlock.none =>
         state.ended ? theme.colorScheme.onSurfaceVariant : color,

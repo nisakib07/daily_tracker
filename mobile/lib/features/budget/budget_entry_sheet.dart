@@ -163,7 +163,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
         _BudgetNotice(
           key: 'budget-suggest-notice',
           icon: Icons.info_outline,
-          color: AppTheme.neonAmber,
+          color: context.palette.amber,
           message: history.insufficientDataMessage,
         ),
       );
@@ -196,7 +196,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
       _BudgetNotice(
         key: 'budget-suggest-notice',
         icon: Icons.lightbulb_outline,
-        color: AppTheme.neonAmber,
+        color: context.palette.amber,
         message: amounts.isEmpty ? summary : '$summary Save to keep them.',
       ),
     );
@@ -225,7 +225,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
       _BudgetNotice(
         key: 'budget-copied-notice',
         icon: Icons.content_copy_outlined,
-        color: AppTheme.neonCyan,
+        color: context.palette.cyan,
         message:
             'Filled in $count budget${count == 1 ? '' : 's'} from last month. '
             'Save to keep them.',
@@ -363,9 +363,10 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppFormPage(
       title: 'Set Budgets',
-      accent: AppTheme.neonCyan,
+      accent: palette.cyan,
       isSaving: _isSaving,
       hasUnsavedChanges: _hasUnsavedChanges,
       actions: [
@@ -374,31 +375,28 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
           tooltip: 'Suggest budgets from my history',
           onPressed: (_isSaving || _isSuggesting) ? null : _suggestBudgets,
           icon: _isSuggesting
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppTheme.neonAmber,
+                    color: palette.amber,
                   ),
                 )
-              : const Icon(Icons.lightbulb_outline, color: AppTheme.neonAmber),
+              : Icon(Icons.lightbulb_outline, color: palette.amber),
         ),
         if (widget.previousMonthBudgets.isNotEmpty)
           IconButton(
             key: const ValueKey('budget-copy-last-month'),
             tooltip: 'Copy last month',
             onPressed: (_isSaving || _isSuggesting) ? null : _copyLastMonth,
-            icon: const Icon(
-              Icons.content_copy_outlined,
-              color: AppTheme.neonCyan,
-            ),
+            icon: Icon(Icons.content_copy_outlined, color: palette.cyan),
           ),
         if (widget.existingBudgets.isNotEmpty)
           IconButton(
             key: const ValueKey('budget-clear-month'),
             tooltip: 'Clear month budgets',
             onPressed: (_isSaving || _isSuggesting) ? null : _clearMonth,
-            icon: const Icon(Icons.delete_outline, color: AppTheme.neonRose),
+            icon: Icon(Icons.delete_outline, color: palette.rose),
           ),
         const SizedBox(width: 4),
       ],
@@ -417,7 +415,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
                     title: 'Monthly plan',
                     subtitle: formatMonth(widget.month),
                     icon: Icons.account_balance_wallet_outlined,
-                    color: AppTheme.neonCyan,
+                    color: palette.cyan,
                   ),
                   if (_notice case final notice?) ...[
                     const SizedBox(height: 12),
@@ -515,7 +513,7 @@ class _BudgetEntrySheetState extends State<BudgetEntrySheet> {
             ),
           ),
           AppFormActionBar(
-            accent: AppTheme.neonCyan,
+            accent: palette.cyan,
             saveLabel: 'Save Budgets',
             isSaving: _isSaving || _isSuggesting,
             onCancel: () => Navigator.of(context).maybePop(false),
@@ -579,14 +577,15 @@ class _BudgetPlanSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cyan = context.palette.cyan;
     return Container(
       key: const ValueKey('budget-total-summary'),
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.neonCyan.withValues(alpha: 0.07),
+        color: cyan.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.neonCyan.withValues(alpha: 0.14)),
+        border: Border.all(color: cyan.withValues(alpha: 0.14)),
       ),
       child: Row(
         children: [
@@ -610,21 +609,14 @@ class _BudgetPlanSummary extends StatelessWidget {
                       formatMoney(total),
                       maxLines: 1,
                       style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            color: AppTheme.neonCyan,
-                            fontWeight: FontWeight.w900,
-                          ),
+                          ?.copyWith(color: cyan, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            width: 1,
-            height: 48,
-            color: AppTheme.neonCyan.withValues(alpha: 0.18),
-          ),
+          Container(width: 1, height: 48, color: cyan.withValues(alpha: 0.18)),
           const SizedBox(width: 16),
           SizedBox(
             width: 72,
@@ -670,7 +662,7 @@ class _BudgetSectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 18, color: AppTheme.neonCyan),
+        Icon(icon, size: 18, color: context.palette.cyan),
         const SizedBox(width: 8),
         Expanded(
           child: Text(

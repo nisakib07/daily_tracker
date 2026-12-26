@@ -106,7 +106,8 @@ class _AccountCreateSheetState extends State<AccountCreateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final color = accountTypeColor(_type);
+    final palette = context.palette;
+    final color = accountTypeColor(_type, palette);
 
     return AppFormPage(
       title: 'Add Account',
@@ -165,7 +166,7 @@ class _AccountCreateSheetState extends State<AccountCreateSheet> {
                             avatar: Icon(
                               accountTypeIcon(type),
                               size: 18,
-                              color: accountTypeColor(type),
+                              color: accountTypeColor(type, palette),
                             ),
                             label: Text(accountTypeLabel(type)),
                             onSelected: _isSaving
@@ -207,7 +208,7 @@ class _AccountCreateSheetState extends State<AccountCreateSheet> {
                       AppInlineNotice(
                         icon: Icons.error_outline,
                         message: _error!,
-                        color: AppTheme.neonRose,
+                        color: palette.rose,
                       ),
                     ],
                   ],

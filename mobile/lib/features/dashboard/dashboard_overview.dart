@@ -99,27 +99,28 @@ class _WelcomeBalanceCard extends StatelessWidget {
         : 'Good evening';
     final rawName = email?.split('@').first.trim();
     final displayName = rawName == null || rawName.isEmpty ? 'there' : rawName;
+    final palette = context.palette;
 
     return Container(
       constraints: const BoxConstraints(minHeight: 216),
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF0F1A2E), Color(0xFF162447), Color(0xFF0D1220)],
+          colors: palette.heroGradient,
         ),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppTheme.glassBorderStrong),
+        border: Border.all(color: palette.borderStrong),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.neonEmerald.withValues(alpha: 0.16),
+            color: palette.emerald.withValues(alpha: 0.16),
             blurRadius: 40,
             spreadRadius: -6,
             offset: const Offset(0, 18),
           ),
           BoxShadow(
-            color: AppTheme.neonViolet.withValues(alpha: 0.14),
+            color: palette.violet.withValues(alpha: 0.14),
             blurRadius: 36,
             spreadRadius: -10,
             offset: const Offset(-10, -6),
@@ -140,7 +141,7 @@ class _WelcomeBalanceCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: Colors.white,
+                        color: palette.foreground,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -148,7 +149,7 @@ class _WelcomeBalanceCard extends StatelessWidget {
                       DateFormat('EEEE, MMM d').format(now),
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.58),
+                        color: palette.subtleForeground(0.58),
                       ),
                     ),
                   ],
@@ -158,15 +159,15 @@ class _WelcomeBalanceCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: AppTheme.neonEmerald.withValues(alpha: 0.14),
+                  color: palette.emerald.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppTheme.neonEmerald.withValues(alpha: 0.32),
+                    color: palette.emerald.withValues(alpha: 0.32),
                   ),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.auto_awesome,
-                  color: AppTheme.neonEmerald,
+                  color: palette.emerald,
                   size: 18,
                 ),
               ),
@@ -176,7 +177,7 @@ class _WelcomeBalanceCard extends StatelessWidget {
           Text(
             'TOTAL BALANCE',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Colors.white.withValues(alpha: 0.58),
+              color: palette.subtleForeground(0.58),
               fontWeight: FontWeight.w800,
               letterSpacing: 1.2,
             ),
@@ -190,14 +191,14 @@ class _WelcomeBalanceCard extends StatelessWidget {
               child: _AnimatedMoney(
                 value: snapshot.totalBalance,
                 style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  color: Colors.white,
+                  color: palette.foreground,
                   fontWeight: FontWeight.w900,
                 ),
               ),
             ),
           ),
           const SizedBox(height: 18),
-          Divider(color: Colors.white.withValues(alpha: 0.12), height: 1),
+          Divider(color: palette.foreground.withValues(alpha: 0.12), height: 1),
           const SizedBox(height: 15),
           Row(
             children: [
@@ -205,7 +206,7 @@ class _WelcomeBalanceCard extends StatelessWidget {
                 child: _HeaderMetric(
                   label: 'Money in',
                   value: snapshot.monthIncome,
-                  color: AppTheme.neonEmerald,
+                  color: palette.emerald,
                   icon: Icons.south_west,
                 ),
               ),
@@ -214,7 +215,7 @@ class _WelcomeBalanceCard extends StatelessWidget {
                 child: _HeaderMetric(
                   label: 'Money out',
                   value: snapshot.monthExpense,
-                  color: AppTheme.neonRose,
+                  color: palette.rose,
                   icon: Icons.north_east,
                 ),
               ),
@@ -241,10 +242,11 @@ class _HeaderMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
+        color: palette.foreground.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withValues(alpha: 0.22)),
       ),
@@ -268,13 +270,13 @@ class _HeaderMetric extends StatelessWidget {
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.56),
+                    color: palette.subtleForeground(0.56),
                   ),
                 ),
                 _AnimatedMoney(
                   value: value,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: Colors.white,
+                    color: palette.foreground,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -410,7 +412,8 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = accountTypeColor(item.account.type);
+    final palette = context.palette;
+    final color = accountTypeColor(item.account.type, palette);
     final icon = accountTypeIcon(item.account.type);
 
     return Semantics(
@@ -421,7 +424,7 @@ class _AccountCard extends StatelessWidget {
           key: ValueKey('account-card-${item.account.id}'),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: AppTheme.nebula,
+            color: palette.panel,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: color.withValues(alpha: 0.28)),
             boxShadow: [
@@ -522,7 +525,7 @@ class _AccountCard extends StatelessWidget {
                       _AnimatedMoney(
                         value: item.balance,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: item.balance < 0 ? AppTheme.neonRose : color,
+                          color: item.balance < 0 ? palette.rose : color,
                           fontWeight: FontWeight.w900,
                         ),
                       ),

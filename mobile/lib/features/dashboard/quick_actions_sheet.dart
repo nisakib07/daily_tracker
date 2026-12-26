@@ -15,6 +15,7 @@ class _QuickActionsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Align(
       alignment: Alignment.bottomCenter,
       widthFactor: 1,
@@ -25,14 +26,14 @@ class _QuickActionsSheet extends StatelessWidget {
           color: Colors.transparent,
           child: Container(
             decoration: BoxDecoration(
-              color: AppTheme.nebula,
+              color: palette.panel,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(24),
               ),
-              border: Border.all(color: AppTheme.glassBorderStrong),
+              border: Border.all(color: palette.borderStrong),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.neonEmerald.withValues(alpha: 0.12),
+                  color: palette.emerald.withValues(alpha: 0.12),
                   blurRadius: 40,
                   offset: const Offset(0, -12),
                 ),
@@ -52,35 +53,35 @@ class _QuickActionsSheet extends StatelessWidget {
                       height: 4,
                       margin: const EdgeInsets.only(bottom: 16),
                       decoration: BoxDecoration(
-                        color: AppTheme.glassBorderStrong,
+                        color: palette.borderStrong,
                         borderRadius: BorderRadius.circular(99),
                       ),
                     ),
                     _SheetActionButton(
                       label: 'Money In',
                       icon: Icons.south_west,
-                      color: AppTheme.neonEmerald,
+                      color: palette.emerald,
                       onPressed: onIncome,
                     ),
                     const SizedBox(height: 10),
                     _SheetActionButton(
                       label: 'Money Out',
                       icon: Icons.north_east,
-                      color: AppTheme.neonRose,
+                      color: palette.rose,
                       onPressed: onExpense,
                     ),
                     const SizedBox(height: 10),
                     _SheetActionButton(
                       label: 'Transfer',
                       icon: Icons.swap_horiz,
-                      color: AppTheme.neonCyan,
+                      color: palette.cyan,
                       onPressed: onTransfer,
                     ),
                     const SizedBox(height: 10),
                     _SheetActionButton(
                       label: 'New Investment',
                       icon: Icons.trending_up,
-                      color: AppTheme.neonAmber,
+                      color: palette.amber,
                       onPressed: onInvestment,
                     ),
                   ],
@@ -139,7 +140,7 @@ class _SheetActionButton extends StatelessWidget {
                   child: Text(
                     label,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      color: AppTheme.textOnDark,
+                      color: context.palette.text,
                       fontWeight: FontWeight.w800,
                     ),
                   ),

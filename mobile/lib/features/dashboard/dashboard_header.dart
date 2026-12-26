@@ -10,7 +10,7 @@ class _MimiTimeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = AppTheme.neonViolet;
+    final color = context.palette.violet;
     final theme = Theme.of(context);
     return Material(
       color: on
@@ -61,7 +61,7 @@ class _MimiTimeToggle extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (on) const Icon(Icons.favorite, color: color, size: 18),
+                if (on) Icon(Icons.favorite, color: color, size: 18),
               ],
             ),
           ),
@@ -79,15 +79,16 @@ class _UpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final emerald = context.palette.emerald;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(
-        color: AppTheme.neonEmerald.withValues(alpha: 0.14),
+        color: emerald.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.neonEmerald.withValues(alpha: 0.35)),
+        border: Border.all(color: emerald.withValues(alpha: 0.35)),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.neonEmerald.withValues(alpha: 0.2),
+            color: emerald.withValues(alpha: 0.2),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
@@ -95,11 +96,7 @@ class _UpdateBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.system_update_alt_rounded,
-            color: AppTheme.neonEmerald,
-            size: 20,
-          ),
+          Icon(Icons.system_update_alt_rounded, color: emerald, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -110,7 +107,7 @@ class _UpdateBanner extends StatelessWidget {
                   'Update available',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w900,
-                    color: AppTheme.neonEmerald,
+                    color: emerald,
                   ),
                 ),
                 Text(
@@ -126,7 +123,7 @@ class _UpdateBanner extends StatelessWidget {
           ),
           TextButton(
             onPressed: onUpdate,
-            style: TextButton.styleFrom(foregroundColor: AppTheme.neonEmerald),
+            style: TextButton.styleFrom(foregroundColor: emerald),
             child: const Text('Update'),
           ),
           IconButton(
@@ -165,6 +162,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AppBar(
       automaticallyImplyLeading: false,
       titleSpacing: 0,
@@ -183,7 +181,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: AppTheme.neonEmerald.withValues(alpha: 0.45),
+                        color: palette.emerald.withValues(alpha: 0.45),
                         blurRadius: 20,
                         offset: const Offset(0, 6),
                       ),

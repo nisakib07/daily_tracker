@@ -18,10 +18,11 @@ Color appFormLabelColor(Color accent) {
 /// Asks whether to throw away what was entered on a form. Returns true to
 /// discard it.
 Future<bool> confirmDiscardChanges(BuildContext context) async {
+  final rose = context.palette.rose;
   final discard = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: const Icon(Icons.delete_outline, color: AppTheme.neonRose),
+      icon: Icon(Icons.delete_outline, color: rose),
       title: const Text('Discard changes?', textAlign: TextAlign.center),
       content: const Text(
         "What you entered hasn't been saved and will be lost.",
@@ -35,8 +36,8 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.neonRose,
-            foregroundColor: appFormLabelColor(AppTheme.neonRose),
+            backgroundColor: rose,
+            foregroundColor: appFormLabelColor(rose),
           ),
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Discard'),

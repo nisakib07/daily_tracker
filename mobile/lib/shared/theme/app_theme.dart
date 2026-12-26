@@ -28,10 +28,32 @@ class AppTheme {
   static const Color textOnDark = Color(0xFFF2F5FA);
   static const Color textMutedOnDark = Color(0xFF8A94AC);
 
+  // Light ("daylight") counterparts of the neon tokens. The neon accents
+  // are made to glow on near-black and fall to 1.4-2.5:1 on white, so the
+  // light theme uses deep shades of the same hues: each reads at 4.5:1 or
+  // better as text on white, on the light canvas and on its own 16% tint
+  // (see test/light_theme_contrast_test.dart).
+  static const Color dayEmerald = Color(0xFF036B4C);
+  static const Color dayViolet = Color(0xFF6D28D9);
+  static const Color dayCyan = Color(0xFF00629B);
+  static const Color dayAmber = Color(0xFF875200);
+  static const Color dayRose = Color(0xFFAE1F45);
+  static const Color dayTeal = Color(0xFF0D6862);
+  static const Color dayBlue = Color(0xFF2A56B8);
+  static const Color dayCanvas = Color(0xFFF3F5FA);
+  static const Color dayPanel = Color(0xFFFFFFFF);
+  static const Color dayPanelAlt = Color(0xFFEDF1F7);
+  static const Color dayBorder = Color(0xFFDCE2EC);
+  static const Color dayBorderStrong = Color(0xFFB3BDCE);
+  static const Color dayText = Color(0xFF121826);
+  static const Color dayTextMuted = Color(0xFF586275);
+
   /// A cycle of the neon accents used to give list items (categories,
   /// people) a stable, distinct color by identity rather than everything
   /// sharing one flat tone - the same trick contact apps and pie charts
   /// use so a list is scannable by color, not just by reading every label.
+  /// These are the dark theme's; [AppPalette.colorForLabel] gives the
+  /// current theme's.
   static const List<Color> identityPalette = [
     neonEmerald,
     neonViolet,
@@ -44,230 +66,267 @@ class AppTheme {
   /// Deterministic: the same label always maps to the same color, so a
   /// category or person keeps its color across app restarts and screens.
   static Color colorForLabel(String label) {
-    final normalized = label.trim().toLowerCase();
-    if (normalized.isEmpty) return identityPalette.first;
-    final hash = normalized.codeUnits.fold<int>(0, (sum, unit) => sum + unit);
-    return identityPalette[hash % identityPalette.length];
+    return identityPalette[identityIndexForLabel(label)];
   }
 
+  /// Which entry of an identity palette [label] gets. Both themes use the
+  /// same index, so a category keeps its hue when the theme changes.
+  static int identityIndexForLabel(String label) {
+    final normalized = label.trim().toLowerCase();
+    if (normalized.isEmpty) return 0;
+    final hash = normalized.codeUnits.fold<int>(0, (sum, unit) => sum + unit);
+    return hash % identityPalette.length;
+  }
+
+  /// Daylight version of the neon glass design: the same type, shapes and
+  /// accents as [dark], on light surfaces with deep accent shades.
   static ThemeData light() {
     const scheme = ColorScheme.light(
       brightness: Brightness.light,
-      primary: emerald,
+      primary: dayEmerald,
       onPrimary: Colors.white,
-      primaryContainer: Color(0xFFDDF5EC),
-      onPrimaryContainer: Color(0xFF073E31),
-      secondary: amber,
-      onSecondary: ink,
-      secondaryContainer: Color(0xFFFFEECF),
-      onSecondaryContainer: Color(0xFF4C3100),
-      tertiary: blue,
+      primaryContainer: Color(0xFFD3EEE3),
+      onPrimaryContainer: Color(0xFF023D2C),
+      secondary: dayViolet,
+      onSecondary: Colors.white,
+      secondaryContainer: Color(0xFFEAE2FC),
+      onSecondaryContainer: Color(0xFF3A1786),
+      tertiary: dayCyan,
       onTertiary: Colors.white,
-      tertiaryContainer: Color(0xFFE4EBFF),
-      onTertiaryContainer: Color(0xFF15346F),
-      error: rose,
-      errorContainer: Color(0xFFFFE5E8),
-      onErrorContainer: Color(0xFF671C26),
-      surface: Colors.white,
-      onSurface: ink,
-      onSurfaceVariant: Color(0xFF61706B),
-      outline: Color(0xFFB9C6C1),
-      outlineVariant: line,
-      shadow: Color(0x1A14201D),
+      tertiaryContainer: Color(0xFFD5E8F5),
+      onTertiaryContainer: Color(0xFF003857),
+      error: dayRose,
+      onError: Colors.white,
+      errorContainer: Color(0xFFFBE2E8),
+      onErrorContainer: Color(0xFF6A1229),
+      surface: dayPanel,
+      onSurface: dayText,
+      onSurfaceVariant: dayTextMuted,
+      surfaceContainerHighest: dayPanelAlt,
+      outline: dayBorderStrong,
+      outlineVariant: dayBorder,
+      shadow: Color(0x1F121826),
     );
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: mist,
+      scaffoldBackgroundColor: dayCanvas,
       splashFactory: InkSparkle.splashFactory,
-      textTheme: _textTheme(ink),
+      textTheme: _neonTextTheme(dayText),
+      extensions: const [AppPalette.light],
       appBarTheme: const AppBarTheme(
         centerTitle: false,
         toolbarHeight: 64,
-        backgroundColor: Colors.white,
-        foregroundColor: ink,
+        backgroundColor: Colors.transparent,
+        foregroundColor: dayText,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        shape: Border(bottom: BorderSide(color: line)),
         titleTextStyle: TextStyle(
-          color: ink,
+          fontFamily: spaceGroteskFont,
+          color: dayText,
           fontSize: 18,
           fontWeight: FontWeight.w800,
-          letterSpacing: 0,
         ),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: Colors.white,
+        color: dayPanel,
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: const BorderSide(color: line),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: dayBorder),
         ),
       ),
-      dividerTheme: const DividerThemeData(color: line, thickness: 1),
+      dividerTheme: const DividerThemeData(color: dayBorder, thickness: 1),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        modalBarrierColor: ink.withValues(alpha: 0.28),
+        modalBarrierColor: dayText.withValues(alpha: 0.36),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: dayEmerald,
+          foregroundColor: Colors.white,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           textStyle: const TextStyle(
+            fontFamily: manropeFont,
             fontSize: 14,
             fontWeight: FontWeight.w800,
-            letterSpacing: 0,
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: dayText,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          side: const BorderSide(color: line),
+          side: const BorderSide(color: dayBorderStrong),
           textStyle: const TextStyle(
+            fontFamily: manropeFont,
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            letterSpacing: 0,
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
+          foregroundColor: dayCyan,
           textStyle: const TextStyle(
+            fontFamily: manropeFont,
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            letterSpacing: 0,
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          foregroundColor: dayText,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        elevation: 4,
-        highlightElevation: 7,
-        backgroundColor: ink,
+        elevation: 2,
+        highlightElevation: 4,
+        backgroundColor: dayEmerald,
         foregroundColor: Colors.white,
-        shape: CircleBorder(),
+        shape: StadiumBorder(),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 70,
+        height: 72,
         elevation: 0,
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFDDF5EC),
+        backgroundColor: dayPanel,
+        indicatorColor: dayEmerald.withValues(alpha: 0.14),
         surfaceTintColor: Colors.transparent,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           return IconThemeData(
-            size: 21,
+            size: 22,
             color: states.contains(WidgetState.selected)
-                ? emerald
-                : const Color(0xFF71807A),
+                ? dayEmerald
+                : dayTextMuted,
           );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           return TextStyle(
+            fontFamily: manropeFont,
             fontSize: 11,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w800
-                : FontWeight.w700,
+                : FontWeight.w600,
             color: states.contains(WidgetState.selected)
-                ? ink
-                : const Color(0xFF71807A),
-            letterSpacing: 0,
+                ? dayText
+                : dayTextMuted,
           );
         }),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: dayCanvas,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 15,
         ),
         labelStyle: const TextStyle(
-          color: Color(0xFF61706B),
+          fontFamily: manropeFont,
+          color: dayTextMuted,
           fontWeight: FontWeight.w600,
-          letterSpacing: 0,
         ),
-        hintStyle: const TextStyle(color: Color(0xFF94A19C), letterSpacing: 0),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        hintStyle: const TextStyle(
+          fontFamily: manropeFont,
+          color: Color(0xFF636C80),
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: line),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: dayBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: emerald, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: dayEmerald, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: rose),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: dayRose),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: rose, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: dayRose, width: 1.5),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: Colors.white,
-        selectedColor: ink,
-        disabledColor: surfaceMuted,
-        side: const BorderSide(color: line),
+        backgroundColor: dayPanel,
+        // A light tint rather than a solid accent, so the label reads the
+        // same whichever of the two label styles the chip picks.
+        selectedColor: const Color(0xFFD3EEE3),
+        disabledColor: dayPanelAlt,
+        side: const BorderSide(color: dayBorder),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
         labelStyle: const TextStyle(
-          color: ink,
+          fontFamily: manropeFont,
+          color: dayText,
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0,
         ),
         secondaryLabelStyle: const TextStyle(
-          color: Colors.white,
+          fontFamily: manropeFont,
+          color: Color(0xFF023D2C),
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0,
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          side: const WidgetStatePropertyAll(BorderSide(color: line)),
+          side: const WidgetStatePropertyAll(BorderSide(color: dayBorder)),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(
+              fontFamily: manropeFont,
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0,
             ),
           ),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: Colors.white,
+        color: dayPanel,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: dayBorder),
+        ),
       ),
+      // Inverse, as Material's light snack bars are: dark ink with white
+      // text stands out over the light pages it floats on.
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: ink,
+        backgroundColor: dayText,
+        actionTextColor: const Color(0xFF7FE0BC),
         contentTextStyle: const TextStyle(
+          fontFamily: manropeFont,
           color: Colors.white,
           fontWeight: FontWeight.w600,
-          letterSpacing: 0,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -307,6 +366,7 @@ class AppTheme {
       scaffoldBackgroundColor: voidBlack,
       splashFactory: InkSparkle.splashFactory,
       textTheme: _neonTextTheme(textOnDark),
+      extensions: const [AppPalette.dark],
       appBarTheme: AppBarTheme(
         centerTitle: false,
         toolbarHeight: 64,
@@ -620,4 +680,242 @@ class AppTheme {
       labelSmall: body(base.labelSmall),
     );
   }
+}
+
+/// The colours widgets paint with, for the current theme: the accents
+/// (income green, expense rose, transfer cyan and so on) and the surfaces
+/// and text they sit on. Widgets read it with `context.palette`.
+///
+/// [dark] is exactly the neon tokens on [AppTheme]; [light] has deep shades
+/// of the same hues that read on white. Use these rather than the
+/// `AppTheme.neon*` constants, which only suit the dark theme.
+class AppPalette extends ThemeExtension<AppPalette> {
+  const AppPalette({
+    required this.brightness,
+    required this.emerald,
+    required this.violet,
+    required this.cyan,
+    required this.amber,
+    required this.rose,
+    required this.teal,
+    required this.blue,
+    required this.danger,
+    required this.onAccent,
+    required this.canvas,
+    required this.panel,
+    required this.panelAlt,
+    required this.border,
+    required this.borderStrong,
+    required this.text,
+    required this.textMuted,
+    required this.foreground,
+    required this.heroGradient,
+    required this.headerGradient,
+  });
+
+  static const dark = AppPalette(
+    brightness: Brightness.dark,
+    emerald: AppTheme.neonEmerald,
+    violet: AppTheme.neonViolet,
+    cyan: AppTheme.neonCyan,
+    amber: AppTheme.neonAmber,
+    rose: AppTheme.neonRose,
+    teal: AppTheme.teal,
+    blue: AppTheme.blue,
+    danger: AppTheme.rose,
+    onAccent: Color(0xFF04231A),
+    canvas: AppTheme.voidBlack,
+    panel: AppTheme.nebula,
+    panelAlt: AppTheme.nebulaAlt,
+    border: AppTheme.glassBorder,
+    borderStrong: AppTheme.glassBorderStrong,
+    text: AppTheme.textOnDark,
+    textMuted: AppTheme.textMutedOnDark,
+    foreground: Color(0xFFFFFFFF),
+    heroGradient: [Color(0xFF0F1A2E), Color(0xFF162447), Color(0xFF0D1220)],
+    headerGradient: [Color(0xFF162447), Color(0xFF0D1220)],
+  );
+
+  static const light = AppPalette(
+    brightness: Brightness.light,
+    emerald: AppTheme.dayEmerald,
+    violet: AppTheme.dayViolet,
+    cyan: AppTheme.dayCyan,
+    amber: AppTheme.dayAmber,
+    rose: AppTheme.dayRose,
+    teal: AppTheme.dayTeal,
+    blue: AppTheme.dayBlue,
+    danger: AppTheme.dayRose,
+    onAccent: Color(0xFFFFFFFF),
+    canvas: AppTheme.dayCanvas,
+    panel: AppTheme.dayPanel,
+    panelAlt: AppTheme.dayPanelAlt,
+    border: AppTheme.dayBorder,
+    borderStrong: AppTheme.dayBorderStrong,
+    text: AppTheme.dayText,
+    textMuted: AppTheme.dayTextMuted,
+    foreground: AppTheme.dayText,
+    heroGradient: [Color(0xFFFFFFFF), Color(0xFFEEF3FC), Color(0xFFF1F8F5)],
+    headerGradient: [Color(0xFFFFFFFF), Color(0xFFEEF3FC)],
+  );
+
+  /// The current theme's palette. Falls back on the theme's brightness
+  /// when the theme was built without one (plain `ThemeData` in tests).
+  static AppPalette of(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<AppPalette>() ??
+        (theme.brightness == Brightness.dark ? dark : light);
+  }
+
+  final Brightness brightness;
+
+  /// Income, money in, success, the main action.
+  final Color emerald;
+  final Color violet;
+
+  /// Transfers, information, links.
+  final Color cyan;
+
+  /// Warnings, budgets near their limit.
+  final Color amber;
+
+  /// Expenses, money out, errors.
+  final Color rose;
+  final Color teal;
+  final Color blue;
+
+  /// Fill of destructive confirm buttons (white label).
+  final Color danger;
+
+  /// Text and icons on a solid accent fill: dark ink on the neon accents,
+  /// white on the deep light-theme ones.
+  final Color onAccent;
+
+  /// The page background.
+  final Color canvas;
+
+  /// Cards and panels on the canvas.
+  final Color panel;
+
+  /// A raised or inset panel: input fills, chips, panels inside panels.
+  final Color panelAlt;
+
+  /// Hairline borders of cards and panels.
+  final Color border;
+
+  /// Borders that need to stand out a little more.
+  final Color borderStrong;
+  final Color text;
+  final Color textMuted;
+
+  /// What the dark design used plain white for: the strongest text and
+  /// faint overlays (`foreground.withValues(alpha: 0.04)`). Ink in light.
+  final Color foreground;
+
+  /// The dashboard's balance card.
+  final List<Color> heroGradient;
+
+  /// Header panels such as the one at the top of Settings.
+  final List<Color> headerGradient;
+
+  bool get isDark => brightness == Brightness.dark;
+
+  /// Same order as [AppTheme.identityPalette].
+  List<Color> get identity => [emerald, violet, amber, cyan, rose, teal];
+
+  /// The theme's version of [AppTheme.colorForLabel]: the same label gets
+  /// the same hue in both themes.
+  Color colorForLabel(String label) =>
+      identity[AppTheme.identityIndexForLabel(label)];
+
+  /// Text the dark design showed as white at [darkAlpha] (captions on the
+  /// balance card): the same in dark, the muted text colour in light,
+  /// where ink at that alpha would be too faint to read.
+  Color subtleForeground(double darkAlpha) =>
+      isDark ? foreground.withValues(alpha: darkAlpha) : textMuted;
+
+  @override
+  AppPalette copyWith({
+    Brightness? brightness,
+    Color? emerald,
+    Color? violet,
+    Color? cyan,
+    Color? amber,
+    Color? rose,
+    Color? teal,
+    Color? blue,
+    Color? danger,
+    Color? onAccent,
+    Color? canvas,
+    Color? panel,
+    Color? panelAlt,
+    Color? border,
+    Color? borderStrong,
+    Color? text,
+    Color? textMuted,
+    Color? foreground,
+    List<Color>? heroGradient,
+    List<Color>? headerGradient,
+  }) {
+    return AppPalette(
+      brightness: brightness ?? this.brightness,
+      emerald: emerald ?? this.emerald,
+      violet: violet ?? this.violet,
+      cyan: cyan ?? this.cyan,
+      amber: amber ?? this.amber,
+      rose: rose ?? this.rose,
+      teal: teal ?? this.teal,
+      blue: blue ?? this.blue,
+      danger: danger ?? this.danger,
+      onAccent: onAccent ?? this.onAccent,
+      canvas: canvas ?? this.canvas,
+      panel: panel ?? this.panel,
+      panelAlt: panelAlt ?? this.panelAlt,
+      border: border ?? this.border,
+      borderStrong: borderStrong ?? this.borderStrong,
+      text: text ?? this.text,
+      textMuted: textMuted ?? this.textMuted,
+      foreground: foreground ?? this.foreground,
+      heroGradient: heroGradient ?? this.heroGradient,
+      headerGradient: headerGradient ?? this.headerGradient,
+    );
+  }
+
+  @override
+  AppPalette lerp(covariant ThemeExtension<AppPalette>? other, double t) {
+    if (other is! AppPalette) return this;
+    Color mix(Color a, Color b) => Color.lerp(a, b, t)!;
+    List<Color> mixAll(List<Color> a, List<Color> b) {
+      if (a.length != b.length) return t < 0.5 ? a : b;
+      return [for (var i = 0; i < a.length; i++) mix(a[i], b[i])];
+    }
+
+    return AppPalette(
+      brightness: t < 0.5 ? brightness : other.brightness,
+      emerald: mix(emerald, other.emerald),
+      violet: mix(violet, other.violet),
+      cyan: mix(cyan, other.cyan),
+      amber: mix(amber, other.amber),
+      rose: mix(rose, other.rose),
+      teal: mix(teal, other.teal),
+      blue: mix(blue, other.blue),
+      danger: mix(danger, other.danger),
+      onAccent: mix(onAccent, other.onAccent),
+      canvas: mix(canvas, other.canvas),
+      panel: mix(panel, other.panel),
+      panelAlt: mix(panelAlt, other.panelAlt),
+      border: mix(border, other.border),
+      borderStrong: mix(borderStrong, other.borderStrong),
+      text: mix(text, other.text),
+      textMuted: mix(textMuted, other.textMuted),
+      foreground: mix(foreground, other.foreground),
+      heroGradient: mixAll(heroGradient, other.heroGradient),
+      headerGradient: mixAll(headerGradient, other.headerGradient),
+    );
+  }
+}
+
+/// `context.palette.cyan` and so on: see [AppPalette].
+extension AppPaletteContext on BuildContext {
+  AppPalette get palette => AppPalette.of(this);
 }

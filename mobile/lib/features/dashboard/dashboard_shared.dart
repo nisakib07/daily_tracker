@@ -79,6 +79,7 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final emerald = context.palette.emerald;
     return Row(
       children: [
         Expanded(
@@ -95,16 +96,14 @@ class _SectionTitle extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: AppTheme.neonEmerald.withValues(alpha: 0.14),
+              color: emerald.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(99),
-              border: Border.all(
-                color: AppTheme.neonEmerald.withValues(alpha: 0.3),
-              ),
+              border: Border.all(color: emerald.withValues(alpha: 0.3)),
             ),
             child: Text(
               actionLabel!,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: AppTheme.neonEmerald,
+                color: emerald,
                 fontWeight: FontWeight.w800,
               ),
             ),
