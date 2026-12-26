@@ -65,6 +65,54 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Report format (temporary)
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          r="$RUNNER_TEMP/fmt.txt"
+          git diff -- '*.dart' > "$r"
+          gzip -9 -c "$r" | base64 -w0 > "$r.b64"
+          size=$(wc -c < "$r.b64"); n=$(( (size + 3799) / 3800 ))
+          i=0
+          while [ "$i" -lt "$n" ] && [ "$i" -lt 10 ]; do
+            echo "::notice title=fmt$i of $n::$(cut -c $((i * 3800 + 1))-$(((i + 1) * 3800)) "$r.b64")"
+            i=$((i + 1))
+          done
+
+      - name: Report analyze (temporary)
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          r="$RUNNER_TEMP/analyze.txt"
+          flutter analyze 2>&1 | tail -n 400 > "$r"
+          gzip -9 -c "$r" | base64 -w0 > "$r.b64"
+          size=$(wc -c < "$r.b64"); n=$(( (size + 3799) / 3800 ))
+          i=0
+          while [ "$i" -lt "$n" ] && [ "$i" -lt 10 ]; do
+            echo "::notice title=ana$i of $n::$(cut -c $((i * 3800 + 1))-$(((i + 1) * 3800)) "$r.b64")"
+            i=$((i + 1))
+          done
+
+      - name: Report tests (temporary)
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          r="$RUNNER_TEMP/test.txt"
+          flutter test --reporter expanded 2>&1 \
+            | awk '!/^[0-9]+:[0-9]+ \+[0-9]+( ~[0-9]+)?: /' \
+            | grep -v -E '^(package:(flutter|flutter_test|test_api|stack_trace|fake_async|matcher)/|dart:)' \
+            | head -n 6000 > "$r"
+          gzip -9 -c "$r" | base64 -w0 > "$r.b64"
+          size=$(wc -c < "$r.b64"); n=$(( (size + 3799) / 3800 ))
+          i=0
+          while [ "$i" -lt "$n" ] && [ "$i" -lt 10 ]; do
+            echo "::notice title=tst$i of $n::$(cut -c $((i * 3800 + 1))-$(((i + 1) * 3800)) "$r.b64")"
+            i=$((i + 1))
+          done
+
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
   # of the web app are made here and served locally with
