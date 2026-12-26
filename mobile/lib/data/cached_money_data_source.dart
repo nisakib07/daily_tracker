@@ -355,7 +355,10 @@ class CachedMoneyDataSource
       final store = _cacheStore;
       final StoredSnapshot? stored;
       if (store is BackgroundCacheStore) {
-        stored = await store.readInBackground(_prefsKey, decodeStoredSnapshot);
+        stored = await store.readInBackground<StoredSnapshot?>(
+          _prefsKey,
+          decodeStoredSnapshot,
+        );
       } else {
         final raw = await store.read(_prefsKey);
         stored = raw == null ? null : decodeStoredSnapshot(raw);

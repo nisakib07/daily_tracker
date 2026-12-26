@@ -187,9 +187,7 @@ List<AccountBalance> _oldAccountBalances(DashboardSnapshot snapshot) {
 
   balances.sort((a, b) {
     final order = {'cash': 0, 'wallet': 1, 'card': 2, 'bank': 3};
-    return (order[a.account.type] ?? 99).compareTo(
-      order[b.account.type] ?? 99,
-    );
+    return (order[a.account.type] ?? 99).compareTo(order[b.account.type] ?? 99);
   });
 
   return balances;
