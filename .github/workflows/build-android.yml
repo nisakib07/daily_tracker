@@ -65,30 +65,6 @@ jobs:
       - name: Test
         run: flutter test
 
-      # TEMPORARY (feat/investment-details): failure details as annotations,
-      # since this branch is checked without a local Flutter SDK. Remove
-      # before finishing.
-      - name: Debug output (temporary)
-        if: always()
-        run: |
-          {
-            echo "== format"
-            dart format . 2>&1 | tail -n 3
-            git diff -- '*.dart'
-            echo "== analyze"
-            flutter analyze 2>&1 | tail -n 80
-            echo "== test"
-            flutter test --reporter failures-only 2>&1 | tail -n 400
-          } > /tmp/dbg.txt || true
-          gzip -9 -c /tmp/dbg.txt | base64 -w0 > /tmp/dbg.b64
-          wc -c /tmp/dbg.txt /tmp/dbg.b64
-          split -b 3800 -d -a 2 /tmp/dbg.b64 /tmp/dbgpart.
-          i=0
-          for f in /tmp/dbgpart.*; do
-            echo "::notice title=dbg$i::$(cat "$f")"
-            i=$((i+1))
-          done
-
   # Local Flutter builds are blocked on the main dev machine (Windows Smart
   # App Control rejects the SDK's unsigned impellerc.exe), so branch builds
   # of the web app are made here and served locally with
