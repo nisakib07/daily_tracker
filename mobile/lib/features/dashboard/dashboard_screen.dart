@@ -905,7 +905,10 @@ class _DashboardScreenState extends State<DashboardScreen>
         addFunds: (item) async {
           final current = await _currentSnapshot(snapshot);
           if (!mounted) return;
-          await _showInvestmentFundsSheet(current, _investmentIn(current, item));
+          await _showInvestmentFundsSheet(
+            current,
+            _investmentIn(current, item),
+          );
         },
         recordReturn: (item) async {
           final current = await _currentSnapshot(snapshot);
@@ -945,9 +948,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   /// The data on screen now, or [fallback] while there's none.
-  Future<DashboardSnapshot> _currentSnapshot(
-    DashboardSnapshot fallback,
-  ) async {
+  Future<DashboardSnapshot> _currentSnapshot(DashboardSnapshot fallback) async {
     try {
       return await _snapshotFuture;
     } catch (_) {
@@ -5632,51 +5633,204 @@ class _InvestmentTile extends StatelessWidget {
         child: InkWell(
           onTap: onOpen,
           child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(14),
+            child: Column(
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.trending_up, color: accent, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(Icons.trending_up, color: accent, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              card.investment.name,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  card.investment.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _InvestmentStatusBadge(
+                                label: card.investment.status,
+                                color: active
+                                    ? AppTheme.neonCyan
+                                    : Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                          if (card.investment.description != null)
+                            Text(
+                              card.investment.description!,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w900),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          _InvestmentStatusBadge(
-                            label: card.investment.status,
-                            color: active
-                                ? AppTheme.neonCyan
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                          ),
                         ],
                       ),
-                      if (card.investment.description != null)
-                        Text(
-                          card.investment.description!,
-                          overflow: TextOverflow.ellipsis,
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Investment actions',
+                      icon: const Icon(Icons.more_vert),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'edit':
+                            onEdit();
+                          case 'value':
+                            onUpdateValue();
+                          case 'reopen':
+                            onReopen();
+                          case 'close':
+                            onClose();
+                          case 'delete':
+                            onDelete();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              Icon(Icons.edit_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text('Edit details'),
+                            ],
+                          ),
+                        ),
+                        if (active)
+                          const PopupMenuItem(
+                            value: 'value',
+                            child: Row(
+                              children: [
+                                Icon(Icons.query_stats, size: 18),
+                                SizedBox(width: 8),
+                                Text('Update value'),
+                              ],
+                            ),
+                          ),
+                        PopupMenuItem(
+                          value: active ? 'close' : 'reopen',
+                          child: Row(
+                            children: [
+                              Icon(
+                                active ? Icons.lock_outline : Icons.lock_open,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(active ? 'Close' : 'Reopen'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_outline,
+                                color: AppTheme.neonRose,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Delete',
+                                style: TextStyle(color: AppTheme.neonRose),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MiniInvestmentValue(
+                        label: 'Invested',
+                        value: formatMoney(card.totalInvested),
+                        color: AppTheme.neonCyan,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _MiniInvestmentValue(
+                        label: 'Returns',
+                        value: formatMoney(card.totalReturns),
+                        color: AppTheme.neonEmerald,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _MiniInvestmentValue(
+                        label: thirdLabel,
+                        value: thirdValue,
+                        color: thirdColor,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    footnote,
+                    key: ValueKey('investment-footnote-${card.investment.id}'),
+                    textAlign: TextAlign.end,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: footnoteColor,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (active)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onAddFunds,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Funds'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: onRecordReturn,
+                          icon: const Icon(Icons.call_received),
+                          label: const Text('Return'),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      const Icon(Icons.lock_outline, size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Closed investment',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: Theme.of(
@@ -5684,168 +5838,20 @@ class _InvestmentTile extends StatelessWidget {
                                 ).colorScheme.onSurfaceVariant,
                               ),
                         ),
+                      ),
+                      TextButton.icon(
+                        key: ValueKey(
+                          'investment-reopen-${card.investment.id}',
+                        ),
+                        onPressed: onReopen,
+                        icon: const Icon(Icons.lock_open, size: 16),
+                        label: const Text('Reopen'),
+                      ),
                     ],
                   ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Investment actions',
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'edit':
-                        onEdit();
-                      case 'value':
-                        onUpdateValue();
-                      case 'reopen':
-                        onReopen();
-                      case 'close':
-                        onClose();
-                      case 'delete':
-                        onDelete();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Row(
-                        children: [
-                          Icon(Icons.edit_outlined, size: 18),
-                          SizedBox(width: 8),
-                          Text('Edit details'),
-                        ],
-                      ),
-                    ),
-                    if (active)
-                      const PopupMenuItem(
-                        value: 'value',
-                        child: Row(
-                          children: [
-                            Icon(Icons.query_stats, size: 18),
-                            SizedBox(width: 8),
-                            Text('Update value'),
-                          ],
-                        ),
-                      ),
-                    PopupMenuItem(
-                      value: active ? 'close' : 'reopen',
-                      child: Row(
-                        children: [
-                          Icon(
-                            active ? Icons.lock_outline : Icons.lock_open,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(active ? 'Close' : 'Reopen'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.delete_outline,
-                            color: AppTheme.neonRose,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Delete',
-                            style: TextStyle(color: AppTheme.neonRose),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _MiniInvestmentValue(
-                    label: 'Invested',
-                    value: formatMoney(card.totalInvested),
-                    color: AppTheme.neonCyan,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _MiniInvestmentValue(
-                    label: 'Returns',
-                    value: formatMoney(card.totalReturns),
-                    color: AppTheme.neonEmerald,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _MiniInvestmentValue(
-                    label: thirdLabel,
-                    value: thirdValue,
-                    color: thirdColor,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                footnote,
-                key: ValueKey('investment-footnote-${card.investment.id}'),
-                textAlign: TextAlign.end,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: footnoteColor,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (active)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onAddFunds,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Funds'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: onRecordReturn,
-                      icon: const Icon(Icons.call_received),
-                      label: const Text('Return'),
-                    ),
-                  ),
-                ],
-              )
-            else
-              Row(
-                children: [
-                  const Icon(Icons.lock_outline, size: 16),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Closed investment',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: ValueKey('investment-reopen-${card.investment.id}'),
-                    onPressed: onReopen,
-                    icon: const Icon(Icons.lock_open, size: 16),
-                    label: const Text('Reopen'),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
+          ),
         ),
       ),
     );

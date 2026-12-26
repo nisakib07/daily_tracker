@@ -168,7 +168,9 @@ void main() {
       expect(dps.currentValue, 62000);
       expect(dps.valueAsOf, DateTime(2026, 12, 20));
 
-      final cleared = applyPendingMutations(shown, [_valueMutation(null, null)]);
+      final cleared = applyPendingMutations(shown, [
+        _valueMutation(null, null),
+      ]);
       final after = cleared.investments.firstWhere((item) => item.id == 'dps');
       expect(after.hasValue, isFalse);
       expect(after.name, 'DPS 2');
@@ -270,7 +272,10 @@ void main() {
       await _pumpDashboard(tester, size, store);
       await _openInvestment(tester, 'dps', 'DPS');
 
-      expect(find.byKey(const ValueKey('investment-detail-status')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('investment-detail-status')),
+        findsOneWidget,
+      );
       expect(find.text('ACTIVE'), findsOneWidget);
       expect(find.text('Monthly savings'), findsOneWidget);
       expect(find.text('Still invested'), findsOneWidget);
@@ -307,7 +312,10 @@ void main() {
       expect(top('add'), lessThan(top('open')));
       expect(tester.takeException(), isNull);
 
-      await _tapOnPage(tester, find.byKey(const ValueKey('investment-entry-add')));
+      await _tapOnPage(
+        tester,
+        find.byKey(const ValueKey('investment-entry-add')),
+      );
       expect(find.text('Edit Transaction'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
@@ -405,9 +413,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('deleting it from its page goes back ($label)', (
-      tester,
-    ) async {
+    testWidgets('deleting it from its page goes back ($label)', (tester) async {
       final store = _Store(_snapshot());
       await _pumpDashboard(tester, size, store);
       await _openInvestment(tester, 'dps', 'DPS');
@@ -419,7 +425,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(store.calls, ['delete investment dps']);
-      expect(find.byKey(const ValueKey('investment-detail-list')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('investment-detail-list')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('investment-card-dps')), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -447,7 +456,10 @@ void main() {
       expect(find.text('Edit Investment'), findsWidgets);
       await _closeForm(tester);
 
-      expect(find.byKey(const ValueKey('investment-detail-list')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('investment-detail-list')),
+        findsOneWidget,
+      );
       expect(store.calls, isEmpty);
       expect(tester.takeException(), isNull);
     });
@@ -522,7 +534,9 @@ void main() {
         150,
         scrollable: find
             .descendant(
-              of: find.byKey(const ValueKey('investment-form-scroll-Save Value')),
+              of: find.byKey(
+                const ValueKey('investment-form-scroll-Save Value'),
+              ),
               matching: find.byType(Scrollable),
             )
             .first,
@@ -562,7 +576,9 @@ void main() {
         150,
         scrollable: find
             .descendant(
-              of: find.byKey(const ValueKey('investment-form-scroll-Save Value')),
+              of: find.byKey(
+                const ValueKey('investment-form-scroll-Save Value'),
+              ),
               matching: find.byType(Scrollable),
             )
             .first,
@@ -676,11 +692,7 @@ Finder _pageScrollable() {
 /// Scrolls the investment's page until [finder] is on screen.
 Future<void> _showOnPage(WidgetTester tester, Finder finder) async {
   if (finder.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      finder,
-      150,
-      scrollable: _pageScrollable(),
-    );
+    await tester.scrollUntilVisible(finder, 150, scrollable: _pageScrollable());
   }
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -905,7 +917,13 @@ TransactionRecord _entry(
   );
 }
 
-final _pay = _entry('pay', 'income', 100000, DateTime(2026, 1, 1, 9), to: 'cash');
+final _pay = _entry(
+  'pay',
+  'income',
+  100000,
+  DateTime(2026, 1, 1, 9),
+  to: 'cash',
+);
 
 final _open = _entry(
   'open',

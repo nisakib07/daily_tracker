@@ -112,7 +112,10 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
     return null;
   }
 
-  /// Runs [action], one at a time, then shows the latest data.
+  /// Runs [action], one at a time, then shows the latest data. While one
+  /// runs (its form or confirmation is open, or it's saving) the page's
+  /// buttons are off, so the same form can't open twice. There's no
+  /// progress bar: most of that time is the user reading a dialog.
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -193,13 +196,11 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(investment.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        bottom: _busy
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2),
-              )
-            : null,
+        title: Text(
+          investment.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           PopupMenuButton<_DetailAction>(
             key: const ValueKey('investment-detail-menu'),
@@ -210,7 +211,10 @@ class _InvestmentDetailScreenState extends State<InvestmentDetailScreen> {
             itemBuilder: (context) => [
               const PopupMenuItem(
                 value: _DetailAction.edit,
-                child: _MenuRow(icon: Icons.edit_outlined, label: 'Edit details'),
+                child: _MenuRow(
+                  icon: Icons.edit_outlined,
+                  label: 'Edit details',
+                ),
               ),
               if (active)
                 const PopupMenuItem(

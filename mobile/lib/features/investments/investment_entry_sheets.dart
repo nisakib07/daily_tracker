@@ -640,8 +640,7 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
   void _changed() => setState(() {});
 
   bool _hasUnsavedChanges() {
-    return _valueController.text.trim() != _initialText ||
-        _asOf != _initialDay;
+    return _valueController.text.trim() != _initialText || _asOf != _initialDay;
   }
 
   Future<void> _pickDate() async {
@@ -669,7 +668,11 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
       icon: Icons.backspace_outlined,
     );
     if (!confirmed || !mounted) return;
-    await _write(value: null, asOf: null, change: InvestmentValueChange.removed);
+    await _write(
+      value: null,
+      asOf: null,
+      change: InvestmentValueChange.removed,
+    );
   }
 
   Future<void> _write({
@@ -694,7 +697,8 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
     } catch (error) {
       if (!mounted) return;
       setState(
-        () => _error = 'Could not save the value. ${friendlyErrorMessage(error)}',
+        () =>
+            _error = 'Could not save the value. ${friendlyErrorMessage(error)}',
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -710,7 +714,8 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
       history: widget.summary.history,
     );
     final day = formatLongDate(_asOf);
-    final putIn = 'Put in by $day (minus returns): '
+    final putIn =
+        'Put in by $day (minus returns): '
         '${formatMoney(estimate.netPutIn)}.';
     final String preview;
     if (typed == null) {
@@ -756,9 +761,9 @@ class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
                   decimal: true,
                 ),
                 textInputAction: TextInputAction.done,
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w900,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'What it is worth',
                   helperText: "A DPS balance, shares at today's price...",
