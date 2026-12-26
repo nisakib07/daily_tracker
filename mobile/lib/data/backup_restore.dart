@@ -236,6 +236,7 @@ class _RowReader {
                 'closed',
               }, 'has an unknown status'),
         'created_at': _timestamp('created_at'),
+        ..._investmentValue(),
       },
       BackupTable.transactions => _transaction(),
       BackupTable.budgets => {
@@ -275,6 +276,20 @@ class _RowReader {
       'occurred_at': occurredAt,
       'created_at': _timestamp('created_at') ?? occurredAt,
     };
+  }
+
+  /// An investment's current value and the day it's from (migration 011),
+  /// only when the row has both: older backups have neither, and a value
+  /// without its day can't be told apart from today's.
+  Map<String, dynamic> _investmentValue() {
+    final raw = _row['current_value'];
+    final asOf = parseSupabaseDate(_row['value_as_of']);
+    if (raw == null || asOf == null) return const {};
+    final value = raw is num ? raw : num.tryParse(raw.toString());
+    if (value == null || !value.isFinite || value < 0) {
+      _damaged('has a value that is not readable');
+    }
+    return {'current_value': value, 'value_as_of': toSupabaseDate(asOf)};
   }
 
   static final _uuid = RegExp(

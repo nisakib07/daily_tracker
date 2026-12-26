@@ -522,6 +522,42 @@ abstract interface class RecurringDataSource {
   });
 }
 
+/// Saves what an investment is worth today
+/// (scripts/011_investment_value.sql). Kept apart from [MoneyDataSource]
+/// like [RecurringDataSource], so a data source without it needs nothing
+/// new.
+abstract interface class InvestmentValueDataSource {
+  /// Sets [investmentId]'s current value to [value] as of [asOf] (a local
+  /// calendar day), or clears it when [value] is null. Only an estimate:
+  /// no money moves and no account balance changes.
+  Future<void> setInvestmentValue({
+    required String investmentId,
+    double? value,
+    DateTime? asOf,
+  });
+}
+
+/// The payload of a set_investment_value mutation. A null [value] clears
+/// the value and its day.
+Map<String, dynamic> investmentValuePayload({
+  required String investmentId,
+  double? value,
+  DateTime? asOf,
+}) {
+  final day = value == null ? null : asOf;
+  return {
+    'investment_id': investmentId,
+    'current_value': day == null ? null : value,
+    'value_as_of': day == null ? null : toSupabaseDate(day),
+  };
+}
+
+/// Shown when an investment's value is saved before migration 011 is run.
+const needsMigration011 =
+    "An investment's current value needs the database update in "
+    'scripts/011_investment_value.sql. Run it in the Supabase SQL editor, '
+    'then open the app again.';
+
 /// Shown for a recurring entry before migration 010 is run.
 const needsMigration010 =
     'Recurring entries need the database update in '
@@ -535,7 +571,8 @@ class MoneyRepository
         IdempotentMoneyMutationExecutor,
         CategoryRenamer,
         BackupRestorer,
-        RecurringDataSource {
+        RecurringDataSource,
+        InvestmentValueDataSource {
   /// [currentUserId] replaces the signed-in user's id (for tests).
   MoneyRepository(this.client, {String? Function()? currentUserId})
     : _userIdOverride = currentUserId;
@@ -602,7 +639,9 @@ class MoneyRepository
     final investmentsFuture = _timed(
       () => client
           .from('investments')
-          .select('id,name,description,status,created_at')
+          // Every column, so current_value and value_as_of come along once
+          // migration 011 has added them (naming them would fail before).
+          .select()
           .order('created_at', ascending: false),
     );
     final transactionsFuture = _fetchAllTransactions();
@@ -1222,6 +1261,33 @@ class MoneyRepository
     await executeMutation(mutation);
   }
 
+  /// Sent as one set_investment_value mutation. It only exists from
+  /// migration 011 on, along with the columns it writes, so without it the
+  /// change fails with [DatabaseUpdateNeededException] (nothing to write
+  /// directly).
+  @override
+  Future<void> setInvestmentValue({
+    required String investmentId,
+    double? value,
+    DateTime? asOf,
+  }) async {
+    if (_currentUserId() == null) {
+      throw const AuthException('You must be signed in to change investments.');
+    }
+    await executeMutation(
+      QueuedMoneyMutation(
+        id: const Uuid().v4(),
+        kind: 'set_investment_value',
+        payload: investmentValuePayload(
+          investmentId: investmentId,
+          value: value,
+          asOf: asOf,
+        ),
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
   /// update_investment without migration 007.
   Future<void> _updateInvestmentDirectly(Map<String, dynamic> payload) async {
     final userId = _currentUserId();
@@ -1609,9 +1675,9 @@ class MoneyRepository
         anyArchived ? row : (Map.of(row)..remove('archived_at')),
     ]);
     final peopleAdded = await addMissing('people', chunk[BackupTable.people]);
-    final investmentsAdded = await addMissing(
-      'investments',
+    final investmentsAdded = await _addInvestments(
       chunk[BackupTable.investments],
+      addMissing,
     );
 
     // Like restore_backup: a transaction is only added when its accounts,
@@ -1648,6 +1714,37 @@ class MoneyRepository
       },
       transactionsLeftOut: transactions.length - linked.length,
     );
+  }
+
+  /// Adds the investments of a restore part. Their current values only go
+  /// when one has a value (every row then names both columns, so the
+  /// request is the same shape), and are dropped if the server doesn't
+  /// have the columns yet (migration 011 not run): the investments still
+  /// come back, without a value.
+  Future<int> _addInvestments(
+    List<Map<String, dynamic>> rows,
+    Future<int> Function(String table, List<Map<String, dynamic>> rows) add,
+  ) async {
+    const valueColumns = ['current_value', 'value_as_of'];
+    List<Map<String, dynamic>> withoutValues() => [
+      for (final row in rows)
+        Map.of(row)..removeWhere((key, _) => valueColumns.contains(key)),
+    ];
+    final anyValue = rows.any((row) => row['current_value'] != null);
+    if (!anyValue) return add('investments', withoutValues());
+    try {
+      return await add('investments', [
+        for (final row in rows)
+          {
+            ...row,
+            'current_value': row['current_value'],
+            'value_as_of': row['value_as_of'],
+          },
+      ]);
+    } on PostgrestException catch (error) {
+      if (!_isMissingColumn(error)) rethrow;
+      return add('investments', withoutValues());
+    }
   }
 
   /// The [transactions] whose accounts, person and investment the
@@ -1987,6 +2084,9 @@ class MoneyRepository
         );
       case 'update_investment':
         await _updateInvestmentDirectly(payload);
+      case 'set_investment_value':
+        // Its columns come with migration 011, along with this kind.
+        throw const DatabaseUpdateNeededException(needsMigration011);
       case 'update_transaction':
         final transaction = TransactionRecord.fromJson(
           Map<String, dynamic>.from(payload['transaction'] as Map),
@@ -2130,4 +2230,10 @@ typedef _RecurringRows = ({
 /// A table that isn't there: scripts/010_recurring.sql hasn't been run.
 bool _isMissingTable(PostgrestException error) {
   return error.code == 'PGRST205' || error.code == '42P01';
+}
+
+/// A column that isn't there, such as current_value before
+/// scripts/011_investment_value.sql.
+bool _isMissingColumn(PostgrestException error) {
+  return error.code == 'PGRST204' || error.code == '42703';
 }

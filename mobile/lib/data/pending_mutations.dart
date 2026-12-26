@@ -307,33 +307,35 @@ DashboardSnapshot applyPendingMutations(
           category: 'Investment Return',
         );
         if (payload['close_investment'] == true) {
-          _replaceWhere(investments, (item) => item.id == investmentId, (item) {
-            return Investment(
-              id: item.id,
-              name: item.name,
-              description: item.description,
-              status: 'closed',
-              createdAt: item.createdAt,
-            );
-          });
+          _replaceWhere(
+            investments,
+            (item) => item.id == investmentId,
+            (item) => item.copyWith(status: 'closed'),
+          );
         }
       case 'update_investment':
         // Only the values listed change, as on the server.
         final investmentId = text('investment_id');
         _replaceWhere(investments, (item) => item.id == investmentId, (item) {
-          return Investment(
-            id: item.id,
-            name: payload.containsKey('name')
-                ? text('name') ?? item.name
-                : item.name,
-            description: payload.containsKey('description')
-                ? text('description')
-                : item.description,
-            status: payload.containsKey('status')
-                ? text('status') ?? item.status
-                : item.status,
-            createdAt: item.createdAt,
+          final description = text('description');
+          return item.copyWith(
+            name: payload.containsKey('name') ? text('name') : null,
+            description: description,
+            clearDescription:
+                payload.containsKey('description') && description == null,
+            status: payload.containsKey('status') ? text('status') : null,
           );
+        });
+      case 'set_investment_value':
+        // As scripts/011_investment_value.sql: no value clears both.
+        final investmentId = text('investment_id');
+        final value = payload['current_value'];
+        final asOf = parseSupabaseDate(payload['value_as_of']);
+        _replaceWhere(investments, (item) => item.id == investmentId, (item) {
+          if (value == null || asOf == null) {
+            return item.copyWith(clearValue: true);
+          }
+          return item.copyWith(currentValue: _number(value), valueAsOf: asOf);
         });
       case 'update_transaction':
         final index = transactions.indexWhere(

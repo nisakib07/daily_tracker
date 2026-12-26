@@ -326,6 +326,16 @@ MutationDescription describeQueuedMutation(
       },
       payload.containsKey('name') ? text('name') : investment('investment_id'),
     ),
+    'set_investment_value' when payload['current_value'] == null =>
+      MutationDescription('Remove value', investment('investment_id')),
+    'set_investment_value' => MutationDescription(
+      'Update value ${money('current_value')}',
+      join([
+        investment('investment_id'),
+        if (parseSupabaseDate(payload['value_as_of']) case final asOf?)
+          'as of ${formatShortDate(asOf)}',
+      ]),
+    ),
     'update_transaction' => MutationDescription(
       'Edit transaction ${money('amount')}',
       join([text('category')]),

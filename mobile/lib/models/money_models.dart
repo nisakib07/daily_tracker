@@ -87,6 +87,8 @@ class Investment {
     this.description,
     required this.status,
     required this.createdAt,
+    this.currentValue,
+    this.valueAsOf,
   });
 
   final String id;
@@ -95,13 +97,55 @@ class Investment {
   final String status;
   final DateTime createdAt;
 
+  /// What it's worth, as the user last typed it (a DPS or share balance).
+  /// Only an estimate: it never changes an account balance. Null when not
+  /// set, or before scripts/011_investment_value.sql adds the column.
+  final double? currentValue;
+
+  /// The local calendar day [currentValue] is from.
+  final DateTime? valueAsOf;
+
+  bool get active => status == 'active';
+
+  /// Whether a current value is set, with the day it's from.
+  bool get hasValue => currentValue != null && valueAsOf != null;
+
+  /// A copy with the given values. [clearDescription] empties the
+  /// description and [clearValue] the current value and its day.
+  Investment copyWith({
+    String? name,
+    String? description,
+    bool clearDescription = false,
+    String? status,
+    double? currentValue,
+    DateTime? valueAsOf,
+    bool clearValue = false,
+  }) {
+    return Investment(
+      id: id,
+      name: name ?? this.name,
+      description: clearDescription ? null : description ?? this.description,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      currentValue: clearValue ? null : currentValue ?? this.currentValue,
+      valueAsOf: clearValue ? null : valueAsOf ?? this.valueAsOf,
+    );
+  }
+
   factory Investment.fromJson(Map<String, dynamic> json) {
+    final value = json['current_value'];
+    final asOf = parseSupabaseDate(json['value_as_of']);
+    // Both or neither, as the table's check keeps them.
+    final hasValue = value != null && asOf != null;
     return Investment(
       id: _string(json['id']),
       name: _string(json['name']),
       description: _nullableString(json['description']),
       status: _string(json['status'], fallback: 'active'),
       createdAt: _dateTime(json['created_at']),
+      // Only there from migration 011 on.
+      currentValue: hasValue ? _double(value) : null,
+      valueAsOf: hasValue ? asOf : null,
     );
   }
 
@@ -112,6 +156,8 @@ class Investment {
       'description': description,
       'status': status,
       'created_at': createdAt.toIso8601String(),
+      'current_value': currentValue,
+      'value_as_of': valueAsOf == null ? null : toSupabaseDate(valueAsOf!),
     };
   }
 }

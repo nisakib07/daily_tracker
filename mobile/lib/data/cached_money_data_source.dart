@@ -14,7 +14,11 @@ import 'secure_cache_store.dart';
 /// Keeps the last dashboard snapshot available while Supabase is contacted
 /// only for the initial load, stale-data revalidation, or after a mutation.
 class CachedMoneyDataSource
-    implements MoneyDataSource, AdvancedMoneyDataSource, RecurringDataSource {
+    implements
+        MoneyDataSource,
+        AdvancedMoneyDataSource,
+        RecurringDataSource,
+        InvestmentValueDataSource {
   CachedMoneyDataSource(
     this.remote, {
     required this.cacheKey,
@@ -745,6 +749,22 @@ class CachedMoneyDataSource
       name: name,
       description: description,
       status: status,
+    ),
+  );
+
+  /// Queued offline like any change; it shows at once and only ever sets
+  /// the value, so sending it again is harmless.
+  @override
+  Future<void> setInvestmentValue({
+    required String investmentId,
+    double? value,
+    DateTime? asOf,
+  }) => _mutate(
+    kind: 'set_investment_value',
+    payload: investmentValuePayload(
+      investmentId: investmentId,
+      value: value,
+      asOf: asOf,
     ),
   );
 
