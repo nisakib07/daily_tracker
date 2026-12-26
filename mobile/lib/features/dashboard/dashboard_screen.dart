@@ -16,6 +16,7 @@ import '../../data/app_update_checker.dart';
 import '../../data/budget_status.dart';
 import '../../data/cached_money_data_source.dart';
 import '../../data/category_store.dart';
+import '../../data/investment_summary.dart';
 import '../../data/money_repository.dart';
 import '../../data/reconcile.dart';
 import '../../data/recurring.dart';
@@ -33,6 +34,7 @@ import '../accounts/archived_accounts_screen.dart';
 import '../analytics/analytics_sheet.dart';
 import '../auth/sign_out.dart';
 import '../budget/budget_entry_sheet.dart';
+import '../investments/investment_detail_screen.dart';
 import '../investments/investment_entry_sheets.dart';
 import '../people/people_entry_sheets.dart';
 import '../recurring/recurring_due_card.dart';
@@ -862,7 +864,110 @@ class _DashboardScreenState extends State<DashboardScreen>
     _refreshAfterMutation('Investment return recorded');
   }
 
-  Future<void> _deleteInvestment(
+  /// What an investment is worth today: a form, then the estimate shows on
+  /// its card and its page. Never moves money.
+  Future<void> _showInvestmentValueSheet(
+    DashboardSnapshot snapshot,
+    Investment investment,
+  ) async {
+    final current = await _currentSnapshot(snapshot);
+    if (!mounted) return;
+    final latest = _investmentIn(current, investment);
+    final change = await showInvestmentValueSheet(
+      context: context,
+      summary: InvestmentSummary.of(latest, current.transactions),
+      dataSource: investmentValueWriterFor(_dataSource),
+      clock: widget.clock,
+    );
+    if (!mounted || change == null) return;
+    _refreshAfterMutation(
+      change == InvestmentValueChange.removed
+          ? 'Value of ${latest.name} removed'
+          : 'Value of ${latest.name} updated',
+    );
+  }
+
+  /// One investment's page. Its buttons use the same forms and
+  /// confirmations as the Invest tab; each gets the data on screen now, so
+  /// an edit made a moment ago on the page is never undone by an older copy.
+  Future<void> _showInvestmentDetail(
+    DashboardSnapshot snapshot,
+    Investment investment,
+  ) {
+    final source = widget.dataSource;
+    return showInvestmentDetailScreen(
+      context: context,
+      investmentId: investment.id,
+      snapshot: snapshot,
+      updates: source is CachedMoneyDataSource ? source.snapshots : null,
+      latest: () => _currentSnapshot(snapshot),
+      actions: InvestmentDetailActions(
+        addFunds: (item) async {
+          final current = await _currentSnapshot(snapshot);
+          if (!mounted) return;
+          await _showInvestmentFundsSheet(
+            current,
+            _investmentIn(current, item),
+          );
+        },
+        recordReturn: (item) async {
+          final current = await _currentSnapshot(snapshot);
+          if (!mounted) return;
+          await _showInvestmentReturnSheet(
+            current,
+            investment: _investmentIn(current, item),
+          );
+        },
+        updateValue: (item) => _showInvestmentValueSheet(snapshot, item),
+        editDetails: (item) async {
+          final current = await _currentSnapshot(snapshot);
+          if (!mounted) return;
+          await _showInvestmentEditSheet(_investmentIn(current, item));
+        },
+        setStatus: (item, active) async {
+          final current = await _currentSnapshot(snapshot);
+          if (!mounted) return;
+          await _setInvestmentStatus(
+            _investmentIn(current, item),
+            active: active,
+          );
+        },
+        delete: (item) async {
+          final current = await _currentSnapshot(snapshot);
+          if (!mounted) return false;
+          return _deleteInvestment(_investmentIn(current, item), current);
+        },
+        editEntry: (entry) async {
+          final current = await _currentSnapshot(snapshot);
+          if (!mounted) return;
+          await _showEditTransactionSheet(current, entry);
+        },
+        deleteEntry: _deleteTransaction,
+      ),
+    );
+  }
+
+  /// The data on screen now, or [fallback] while there's none.
+  Future<DashboardSnapshot> _currentSnapshot(DashboardSnapshot fallback) async {
+    try {
+      return await _snapshotFuture;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  /// [investment] as [snapshot] has it (renamed or closed since), or as it
+  /// was when it's no longer there.
+  Investment _investmentIn(DashboardSnapshot snapshot, Investment investment) {
+    for (final item in snapshot.investments) {
+      if (item.id == investment.id) return item;
+    }
+    return investment;
+  }
+
+  /// Deletes [investment] and its entries after asking. True when it was
+  /// deleted.
+  Future<bool> _deleteInvestment(
     Investment investment,
     DashboardSnapshot snapshot,
   ) async {
@@ -892,16 +997,18 @@ class _DashboardScreenState extends State<DashboardScreen>
       icon: Icons.trending_down,
     );
 
-    if (!mounted || !confirmed) return;
+    if (!mounted || !confirmed) return false;
 
     setState(() => _isMutating = true);
     try {
       await _dataSource.deleteInvestment(investment.id);
-      if (!mounted) return;
+      if (!mounted) return true;
       _refreshAfterMutation('Investment deleted');
+      return true;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted) return false;
       _showSnack('Could not delete investment. Please try again.');
+      return false;
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -1376,6 +1483,18 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             },
                                         onDeleteInvestment: (investment) {
                                           _deleteInvestment(investment, data);
+                                        },
+                                        onOpenInvestment: (investment) {
+                                          _showInvestmentDetail(
+                                            data,
+                                            investment,
+                                          );
+                                        },
+                                        onUpdateInvestmentValue: (investment) {
+                                          _showInvestmentValueSheet(
+                                            data,
+                                            investment,
+                                          );
                                         },
                                       ),
                                     ),
@@ -2902,6 +3021,8 @@ class _DashboardTabContent extends StatelessWidget {
     required this.onEditInvestment,
     required this.onSetInvestmentStatus,
     required this.onDeleteInvestment,
+    required this.onOpenInvestment,
+    required this.onUpdateInvestmentValue,
   });
 
   final DashboardTab activeTab;
@@ -2945,6 +3066,8 @@ class _DashboardTabContent extends StatelessWidget {
   final ValueChanged<Investment> onEditInvestment;
   final void Function(Investment investment, bool active) onSetInvestmentStatus;
   final ValueChanged<Investment> onDeleteInvestment;
+  final ValueChanged<Investment> onOpenInvestment;
+  final ValueChanged<Investment> onUpdateInvestmentValue;
 
   @override
   Widget build(BuildContext context) {
@@ -2999,6 +3122,8 @@ class _DashboardTabContent extends StatelessWidget {
         onEdit: onEditInvestment,
         onSetStatus: onSetInvestmentStatus,
         onDelete: onDeleteInvestment,
+        onOpen: onOpenInvestment,
+        onUpdateValue: onUpdateInvestmentValue,
       ),
     };
   }
@@ -5153,6 +5278,8 @@ class _InvestmentsTab extends StatelessWidget {
     required this.onEdit,
     required this.onSetStatus,
     required this.onDelete,
+    required this.onOpen,
+    required this.onUpdateValue,
   });
 
   final DashboardSnapshot snapshot;
@@ -5162,6 +5289,8 @@ class _InvestmentsTab extends StatelessWidget {
   final ValueChanged<Investment> onEdit;
   final void Function(Investment investment, bool active) onSetStatus;
   final ValueChanged<Investment> onDelete;
+  final ValueChanged<Investment> onOpen;
+  final ValueChanged<Investment> onUpdateValue;
 
   @override
   Widget build(BuildContext context) {
@@ -5209,6 +5338,8 @@ class _InvestmentsTab extends StatelessWidget {
               onReopen: () => onSetStatus(card.investment, true),
               onClose: () => onSetStatus(card.investment, false),
               onDelete: () => onDelete(card.investment),
+              onOpen: () => onOpen(card.investment),
+              onUpdateValue: () => onUpdateValue(card.investment),
             ),
           ),
         ),
@@ -5425,6 +5556,8 @@ class _InvestmentTile extends StatelessWidget {
     required this.onReopen,
     required this.onClose,
     required this.onDelete,
+    required this.onOpen,
+    required this.onUpdateValue,
   });
 
   final _InvestmentCardData card;
@@ -5435,10 +5568,15 @@ class _InvestmentTile extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback onDelete;
 
+  /// Opens its page (history, current value and every action).
+  final VoidCallback onOpen;
+  final VoidCallback onUpdateValue;
+
   @override
   Widget build(BuildContext context) {
     final active = card.active;
     final profit = card.profitLoss >= 0;
+    final estimate = card.estimate;
     final accent = active
         ? AppTheme.neonCyan
         : profit
@@ -5446,10 +5584,18 @@ class _InvestmentTile extends StatelessWidget {
         : AppTheme.neonRose;
     // An active investment's money is still invested, not lost, so it shows
     // what's still in and what has come back instead of a profit or loss.
-    final thirdLabel = active ? 'Still invested' : 'P/L';
-    final thirdValue = active
-        ? formatMoney(card.stillInvested)
-        : '${profit ? '+' : '-'}${formatMoney(card.profitLoss.abs())}';
+    // With a current value typed in, that value shows instead, and the
+    // footnote gives the estimate it makes, dated.
+    final thirdLabel = !active
+        ? 'P/L'
+        : estimate != null
+        ? 'Value'
+        : 'Still invested';
+    final thirdValue = !active
+        ? '${profit ? '+' : '-'}${formatMoney(card.profitLoss.abs())}'
+        : estimate != null
+        ? formatMoney(estimate.value)
+        : formatMoney(card.stillInvested);
     final thirdColor = active
         ? AppTheme.neonViolet
         : profit
@@ -5458,7 +5604,13 @@ class _InvestmentTile extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final String footnote;
     final Color footnoteColor;
-    if (card.totalInvested <= 0) {
+    if (estimate != null) {
+      final kind = estimate.gain ? 'profit' : 'loss';
+      footnote =
+          'Estimated $kind ${formatEstimate(estimate)} as of '
+          '${formatShortDate(estimate.asOf)}';
+      footnoteColor = estimate.gain ? AppTheme.neonEmerald : AppTheme.neonRose;
+    } else if (card.totalInvested <= 0) {
       footnote = 'No funds yet';
       footnoteColor = muted;
     } else if (active) {
@@ -5471,54 +5623,214 @@ class _InvestmentTile extends StatelessWidget {
     }
 
     return Card(
+      key: ValueKey('investment-card-${card.investment.id}'),
       elevation: 10,
       shadowColor: accent.withValues(alpha: 0.3),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        button: true,
+        hint: 'Open for its history and current value.',
+        child: InkWell(
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.trending_up, color: accent, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(Icons.trending_up, color: accent, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              card.investment.name,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  card.investment.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _InvestmentStatusBadge(
+                                label: card.investment.status,
+                                color: active
+                                    ? AppTheme.neonCyan
+                                    : Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                          if (card.investment.description != null)
+                            Text(
+                              card.investment.description!,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w900),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          _InvestmentStatusBadge(
-                            label: card.investment.status,
-                            color: active
-                                ? AppTheme.neonCyan
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                          ),
                         ],
                       ),
-                      if (card.investment.description != null)
-                        Text(
-                          card.investment.description!,
-                          overflow: TextOverflow.ellipsis,
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Investment actions',
+                      icon: const Icon(Icons.more_vert),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'edit':
+                            onEdit();
+                          case 'value':
+                            onUpdateValue();
+                          case 'reopen':
+                            onReopen();
+                          case 'close':
+                            onClose();
+                          case 'delete':
+                            onDelete();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              Icon(Icons.edit_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text('Edit details'),
+                            ],
+                          ),
+                        ),
+                        if (active)
+                          const PopupMenuItem(
+                            value: 'value',
+                            child: Row(
+                              children: [
+                                Icon(Icons.query_stats, size: 18),
+                                SizedBox(width: 8),
+                                Text('Update value'),
+                              ],
+                            ),
+                          ),
+                        PopupMenuItem(
+                          value: active ? 'close' : 'reopen',
+                          child: Row(
+                            children: [
+                              Icon(
+                                active ? Icons.lock_outline : Icons.lock_open,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(active ? 'Close' : 'Reopen'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_outline,
+                                color: AppTheme.neonRose,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Delete',
+                                style: TextStyle(color: AppTheme.neonRose),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MiniInvestmentValue(
+                        label: 'Invested',
+                        value: formatMoney(card.totalInvested),
+                        color: AppTheme.neonCyan,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _MiniInvestmentValue(
+                        label: 'Returns',
+                        value: formatMoney(card.totalReturns),
+                        color: AppTheme.neonEmerald,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _MiniInvestmentValue(
+                        label: thirdLabel,
+                        value: thirdValue,
+                        color: thirdColor,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    footnote,
+                    key: ValueKey('investment-footnote-${card.investment.id}'),
+                    textAlign: TextAlign.end,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: footnoteColor,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (active)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onAddFunds,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Funds'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: onRecordReturn,
+                          icon: const Icon(Icons.call_received),
+                          label: const Text('Return'),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      const Icon(Icons.lock_outline, size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Closed investment',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: Theme.of(
@@ -5526,151 +5838,20 @@ class _InvestmentTile extends StatelessWidget {
                                 ).colorScheme.onSurfaceVariant,
                               ),
                         ),
+                      ),
+                      TextButton.icon(
+                        key: ValueKey(
+                          'investment-reopen-${card.investment.id}',
+                        ),
+                        onPressed: onReopen,
+                        icon: const Icon(Icons.lock_open, size: 16),
+                        label: const Text('Reopen'),
+                      ),
                     ],
                   ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Investment actions',
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'edit':
-                        onEdit();
-                      case 'reopen':
-                        onReopen();
-                      case 'close':
-                        onClose();
-                      case 'delete':
-                        onDelete();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Row(
-                        children: [
-                          Icon(Icons.edit_outlined, size: 18),
-                          SizedBox(width: 8),
-                          Text('Edit details'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: active ? 'close' : 'reopen',
-                      child: Row(
-                        children: [
-                          Icon(
-                            active ? Icons.lock_outline : Icons.lock_open,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(active ? 'Close' : 'Reopen'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.delete_outline,
-                            color: AppTheme.neonRose,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Delete',
-                            style: TextStyle(color: AppTheme.neonRose),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _MiniInvestmentValue(
-                    label: 'Invested',
-                    value: formatMoney(card.totalInvested),
-                    color: AppTheme.neonCyan,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _MiniInvestmentValue(
-                    label: 'Returns',
-                    value: formatMoney(card.totalReturns),
-                    color: AppTheme.neonEmerald,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _MiniInvestmentValue(
-                    label: thirdLabel,
-                    value: thirdValue,
-                    color: thirdColor,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                footnote,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: footnoteColor,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (active)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onAddFunds,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Funds'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: onRecordReturn,
-                      icon: const Icon(Icons.call_received),
-                      label: const Text('Return'),
-                    ),
-                  ),
-                ],
-              )
-            else
-              Row(
-                children: [
-                  const Icon(Icons.lock_outline, size: 16),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Closed investment',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: ValueKey('investment-reopen-${card.investment.id}'),
-                    onPressed: onReopen,
-                    icon: const Icon(Icons.lock_open, size: 16),
-                    label: const Text('Reopen'),
-                  ),
-                ],
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -5813,52 +5994,40 @@ class _InvestmentPortfolioSummary {
   }
 }
 
+/// An investment card's figures, from [InvestmentSummary] (which the
+/// detail screen uses too, so both always agree).
 class _InvestmentCardData {
-  const _InvestmentCardData({
-    required this.investment,
-    required this.totalInvested,
-    required this.totalReturns,
-  });
+  const _InvestmentCardData(this.summary);
 
-  final Investment investment;
-  final double totalInvested;
-  final double totalReturns;
+  final InvestmentSummary summary;
 
-  bool get active => investment.status == 'active';
+  Investment get investment => summary.investment;
+
+  double get totalInvested => summary.totalInvested;
+
+  double get totalReturns => summary.totalReturned;
+
+  bool get active => summary.active;
 
   /// Put in and not back yet. For an active investment this is money still
   /// invested, not a loss.
-  double get stillInvested {
-    final left = totalInvested - totalReturns;
-    return left > 0 ? left : 0;
-  }
+  double get stillInvested => summary.stillInvested;
 
   /// Returned minus invested. Only a real profit or loss once the
   /// investment is closed.
-  double get profitLoss => totalReturns - totalInvested;
+  double get profitLoss => summary.profitLoss;
 
-  double get roi {
-    if (totalInvested <= 0) return 0;
-    return (profitLoss / totalInvested) * 100;
-  }
+  double get roi => summary.roi;
+
+  /// Against the current value typed in, for an active investment that
+  /// has one.
+  InvestmentEstimate? get estimate => summary.estimate;
 }
 
 List<_InvestmentCardData> _investmentCards(DashboardSnapshot snapshot) {
   final cards = snapshot.investments.map((investment) {
-    final transactions = snapshot.transactions.where((transaction) {
-      return transaction.investmentId == investment.id;
-    });
-    final totalInvested = transactions
-        .where((transaction) => transaction.type == 'invest')
-        .fold<double>(0, (total, transaction) => total + transaction.amount);
-    final totalReturns = transactions
-        .where((transaction) => transaction.type == 'invest_return')
-        .fold<double>(0, (total, transaction) => total + transaction.amount);
-
     return _InvestmentCardData(
-      investment: investment,
-      totalInvested: totalInvested,
-      totalReturns: totalReturns,
+      InvestmentSummary.of(investment, snapshot.transactions),
     );
   }).toList();
 

@@ -267,6 +267,57 @@ void main() {
       );
     });
   });
+
+  group('investment values', () {
+    test('with migration 011, a value is one call', () async {
+      useServer(_FakeSupabase());
+
+      await repository.setInvestmentValue(
+        investmentId: 'dps',
+        value: 62000,
+        asOf: DateTime(2026, 12, 20),
+      );
+
+      final call = server.rpcCalls.single;
+      expect(call['p_kind'], 'set_investment_value');
+      expect(call['p_payload'], {
+        'investment_id': 'dps',
+        'current_value': 62000,
+        'value_as_of': '2026-12-20',
+      });
+      expect(server.writes, isEmpty);
+    });
+
+    for (final (missing, error) in [
+      ('011', _unsupportedKind),
+      ('003', _missingFunction),
+    ]) {
+      test('without migration $missing, saving a value asks for 011', () async {
+        useServer(_FakeSupabase(rpcError: error));
+
+        Object? failure;
+        try {
+          await repository.setInvestmentValue(
+            investmentId: 'dps',
+            value: 62000,
+            asOf: DateTime(2026, 12, 20),
+          );
+        } catch (caught) {
+          failure = caught;
+        }
+
+        expect(failure, isA<DatabaseUpdateNeededException>());
+        expect(
+          (failure! as DatabaseUpdateNeededException).message,
+          needsMigration011,
+        );
+        // Queued offline, it waits in Unsynced changes instead of being
+        // retried forever.
+        expect(isPermanentMutationError(failure), isTrue);
+        expect(server.writes, isEmpty);
+      });
+    }
+  });
 }
 
 Future<void> _rename(MoneyRepository repository) {

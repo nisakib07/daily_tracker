@@ -6,6 +6,7 @@ import '../../core/amount_input.dart';
 import '../../core/date_times.dart';
 import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
+import '../../data/investment_summary.dart';
 import '../../data/money_repository.dart';
 import '../../models/money_models.dart';
 import '../../shared/theme/app_theme.dart';
@@ -549,6 +550,285 @@ class _InvestmentEditSheetState extends State<InvestmentEditSheet> {
       ),
     );
   }
+}
+
+/// What the current-value form saved.
+enum InvestmentValueChange { saved, removed }
+
+/// Where an investment's current value is saved: [source] when it can,
+/// else the server directly.
+InvestmentValueDataSource investmentValueWriterFor(MoneyDataSource? source) {
+  return source is InvestmentValueDataSource
+      ? source as InvestmentValueDataSource
+      : MoneyRepository(Supabase.instance.client);
+}
+
+/// Asks what an active investment is worth today, and from which day.
+/// Returns what was saved, or null when nothing was.
+Future<InvestmentValueChange?> showInvestmentValueSheet({
+  required BuildContext context,
+  required InvestmentSummary summary,
+  required InvestmentValueDataSource dataSource,
+  DateTime Function()? clock,
+}) async {
+  // AppFormPage closes with false, so the route takes any result.
+  final result = await Navigator.of(context).push<Object?>(
+    MaterialPageRoute<Object?>(
+      fullscreenDialog: true,
+      builder: (context) => InvestmentValueSheet(
+        summary: summary,
+        dataSource: dataSource,
+        clock: clock,
+      ),
+    ),
+  );
+  return result is InvestmentValueChange ? result : null;
+}
+
+/// The current value of an investment (a DPS balance, shares at today's
+/// price) and the day it's from, with the estimate it gives. Only an
+/// estimate: no money moves.
+class InvestmentValueSheet extends StatefulWidget {
+  const InvestmentValueSheet({
+    super.key,
+    required this.summary,
+    required this.dataSource,
+    this.clock,
+  });
+
+  final InvestmentSummary summary;
+  final InvestmentValueDataSource dataSource;
+  final DateTime Function()? clock;
+
+  @override
+  State<InvestmentValueSheet> createState() => _InvestmentValueSheetState();
+}
+
+class _InvestmentValueSheetState extends State<InvestmentValueSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _valueController;
+  late final String _initialText;
+  late final DateTime _initialDay;
+  late DateTime _asOf;
+  bool _isSaving = false;
+  String? _error;
+
+  Investment get _investment => widget.summary.investment;
+
+  DateTime get _today => dateOnly(widget.clock?.call() ?? DateTime.now());
+
+  @override
+  void initState() {
+    super.initState();
+    final value = _investment.currentValue;
+    _initialText = value == null ? '' : _amountText(value);
+    _valueController = TextEditingController(text: _initialText)
+      ..addListener(_changed);
+    // Usually typed in on the day it's read off a statement or app.
+    _initialDay = _today;
+    _asOf = _initialDay;
+  }
+
+  @override
+  void dispose() {
+    _valueController
+      ..removeListener(_changed)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _changed() => setState(() {});
+
+  bool _hasUnsavedChanges() {
+    return _valueController.text.trim() != _initialText || _asOf != _initialDay;
+  }
+
+  Future<void> _pickDate() async {
+    final next = await _pickInvestmentDate(context, _asOf);
+    if (next != null) setState(() => _asOf = dateOnly(next));
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    await _write(
+      value: parseAmount(_valueController.text)!,
+      asOf: _asOf,
+      change: InvestmentValueChange.saved,
+    );
+  }
+
+  Future<void> _remove() async {
+    final confirmed = await showAppConfirmation(
+      context: context,
+      title: 'Remove the value?',
+      message:
+          'The estimated profit or loss goes away until you add a value '
+          'again. No money moves.',
+      confirmLabel: 'Remove value',
+      icon: Icons.backspace_outlined,
+    );
+    if (!confirmed || !mounted) return;
+    await _write(
+      value: null,
+      asOf: null,
+      change: InvestmentValueChange.removed,
+    );
+  }
+
+  Future<void> _write({
+    required double? value,
+    required DateTime? asOf,
+    required InvestmentValueChange change,
+  }) async {
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      await widget.dataSource.setInvestmentValue(
+        investmentId: _investment.id,
+        value: value,
+        asOf: asOf,
+      );
+      if (mounted) Navigator.of(context).pop(change);
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () =>
+            _error = 'Could not save the value. ${friendlyErrorMessage(error)}',
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final typed = parseAmount(_valueController.text);
+    final estimate = InvestmentEstimate.of(
+      value: typed ?? 0,
+      asOf: _asOf,
+      history: widget.summary.history,
+    );
+    final day = formatLongDate(_asOf);
+    final putIn =
+        'Put in by $day (minus returns): '
+        '${formatMoney(estimate.netPutIn)}.';
+    final String preview;
+    if (typed == null) {
+      preview = '$putIn Type what it is worth to see the estimate.';
+    } else {
+      final kind = estimate.gain ? 'profit' : 'loss';
+      preview = '$putIn Estimated $kind: ${formatEstimate(estimate)}.';
+    }
+
+    return AppFormPage(
+      title: 'Current Value',
+      accent: AppTheme.neonCyan,
+      isSaving: _isSaving,
+      hasUnsavedChanges: _hasUnsavedChanges,
+      child: Form(
+        key: _formKey,
+        child: _InvestmentSheetBody(
+          title: 'Current Value',
+          subtitle: _investment.name,
+          icon: Icons.query_stats,
+          accent: AppTheme.neonCyan,
+          actionLabel: 'Save Value',
+          isSaving: _isSaving,
+          canSave: true,
+          error: _error,
+          onCancel: () => Navigator.of(context).maybePop(false),
+          onSave: _save,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.neonCyan.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppTheme.neonCyan.withValues(alpha: 0.15),
+                ),
+              ),
+              child: TextFormField(
+                key: const ValueKey('investment-value'),
+                controller: _valueController,
+                autofocus: !_investment.hasValue,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                textInputAction: TextInputAction.done,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w900,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'What it is worth',
+                  helperText: "A DPS balance, shares at today's price...",
+                  prefixText: '\u09F3 ',
+                  prefixIcon: Icon(
+                    Icons.account_balance_outlined,
+                    color: AppTheme.neonCyan,
+                  ),
+                ),
+                validator: (value) => validateAmount(value, allowZero: true),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Value as of',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            _InvestmentDateButton(
+              date: _asOf,
+              accent: AppTheme.neonCyan,
+              onPressed: _pickDate,
+            ),
+            const SizedBox(height: 12),
+            AppInlineNotice(
+              key: const ValueKey('investment-value-preview'),
+              icon: Icons.insights_outlined,
+              message: preview,
+              color: AppTheme.neonCyan,
+            ),
+            const SizedBox(height: 8),
+            const _InvestmentNotice(
+              icon: Icons.info_outline,
+              message:
+                  'An estimate only: no money moves and no account balance '
+                  'changes. Entries after this day are left out until you '
+                  'update the value.',
+              color: AppTheme.neonViolet,
+            ),
+            if (_investment.hasValue) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('investment-value-remove'),
+                  onPressed: _isSaving ? null : _remove,
+                  icon: const Icon(Icons.backspace_outlined, size: 18),
+                  label: const Text('Remove value'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// [value] as an amount field shows it: "62000" or "18.5".
+String _amountText(double value) {
+  final paisa = (value * 100).round();
+  if (paisa % 100 == 0) return '${paisa ~/ 100}';
+  return (paisa / 100).toStringAsFixed(2);
 }
 
 class InvestmentReturnSheet extends StatefulWidget {

@@ -214,6 +214,11 @@ String backupJson(
             'description': investment.description,
             'status': investment.status,
             'created_at': at(investment.createdAt),
+            // What it's worth and the day that's from (migration 011).
+            if (investment.hasValue) ...{
+              'current_value': investment.currentValue,
+              'value_as_of': toSupabaseDate(investment.valueAsOf!),
+            },
             'user_id': userId,
           },
       ],

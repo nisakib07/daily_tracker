@@ -34,3 +34,8 @@ String formatShortDate(DateTime value) {
 String formatMonth(DateTime value) {
   return DateFormat('MMMM yyyy').format(value);
 }
+
+/// "Dec 1, 2026".
+String formatLongDate(DateTime value) {
+  return DateFormat('MMM d, yyyy').format(value);
+}

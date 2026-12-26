@@ -226,6 +226,79 @@ void main() {
     expect(error, isA<RestoreStoppedException>());
     expect((error as RestoreStoppedException).added.total, 3);
   });
+
+  group('investment values without migration 009', () {
+    final dps = _id(50);
+    final gold = _id(51);
+
+    RestorePlan valuePlan() {
+      final backup = parseBackup(
+        jsonEncode({
+          'version': 1,
+          'data': {
+            'accounts': [],
+            'transactions': [],
+            'investments': [
+              {
+                'id': dps,
+                'name': 'DPS',
+                'status': 'active',
+                'created_at': '2026-01-10T00:00:00.000Z',
+                'current_value': 62000,
+                'value_as_of': '2026-12-20',
+              },
+              {
+                'id': gold,
+                'name': 'Gold',
+                'status': 'closed',
+                'created_at': '2026-03-01T00:00:00.000Z',
+              },
+            ],
+          },
+        }),
+      );
+      const empty = DashboardSnapshot(
+        accounts: [],
+        people: [],
+        investments: [],
+        transactions: [],
+        budgets: [],
+      );
+      return planRestore(backup, empty, userId: 'me');
+    }
+
+    test('a value comes back with its investment', () async {
+      useServer(_FakeServer(rpcError: _missingFunction));
+
+      final added = await runRestore(valuePlan(), repository);
+
+      expect(added[BackupTable.investments], 2);
+      expect(server.writes, ['POST investments']);
+      final rows = server.tables['investments']!;
+      expect(rows.map((row) => row['id']), [dps, gold]);
+      expect(rows.first['current_value'], 62000);
+      expect(rows.first['value_as_of'], '2026-12-20');
+      // Every row names both columns, so the request has one shape.
+      expect(rows.last.containsKey('current_value'), isTrue);
+      expect(rows.last['current_value'], isNull);
+    });
+
+    test('without migration 011 the investments still come back', () async {
+      useServer(
+        _FakeServer(rpcError: _missingFunction)..investmentValueColumns = false,
+      );
+
+      final added = await runRestore(valuePlan(), repository);
+
+      expect(added[BackupTable.investments], 2);
+      // Refused for the value columns, then sent again without them.
+      expect(server.writes, ['POST investments', 'POST investments']);
+      final rows = server.tables['investments']!;
+      expect(rows, hasLength(2));
+      expect(rows.any((row) => row.containsKey('current_value')), isFalse);
+      expect(rows.any((row) => row.containsKey('value_as_of')), isFalse);
+    });
+  });
 }
 
 http.Response _json(http.Request request, Object? body, [int status = 200]) {
@@ -263,6 +336,10 @@ class _FakeServer {
   /// Which restore_backup call, counting from 1, fails as if the connection
   /// dropped.
   int? dropRpcCall;
+
+  /// Whether investments have current_value and value_as_of (migration
+  /// 011). Without them PostgREST refuses a row that names them.
+  bool investmentValueColumns = true;
 
   late final client = SupabaseClient(
     'https://example.supabase.co',
@@ -315,6 +392,16 @@ class _FakeServer {
     preferHeaders.add(request.headers['Prefer'] ?? '');
     final rows = (jsonDecode(request.body) as List)
         .cast<Map<String, dynamic>>();
+    if (table == 'investments' &&
+        !investmentValueColumns &&
+        rows.any((row) => row.containsKey('current_value'))) {
+      return _json(request, {
+        'code': 'PGRST204',
+        'message':
+            "Could not find the 'current_value' column of 'investments' in "
+            'the schema cache',
+      }, 400);
+    }
     if (table == 'budgets') {
       for (final row in rows) {
         final taken = tables['budgets']!.any(
