@@ -21,6 +21,12 @@ import '../../shared/widgets/overspend_notice.dart';
 
 enum TransactionEntryKind { income, expense, transfer }
 
+/// How much of the screen above the keyboard a new entry needs to keep its
+/// header in sight along with the app bar, the quick add shortcuts, the
+/// amount and the Save row. Less than this, as on a small phone, and the
+/// header steps aside while the keyboard is up.
+const _roomForHeaderWithKeyboard = 380.0;
+
 List<Color> _quickAddShortcutColors(AppPalette palette) => [
   palette.amber,
   palette.cyan,
@@ -122,6 +128,7 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
   final _amountController = TextEditingController();
   final _amountFocus = FocusNode();
   final _noteController = TextEditingController();
+  final _scrollController = ScrollController();
 
   String? _primaryAccountId;
   String? _toAccountId;
@@ -215,7 +222,21 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
     _amountController.dispose();
     _amountFocus.dispose();
     _noteController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Whether the header has room. With the keyboard up on a short phone it
+  /// gives its room to the shortcuts and the amount, which then stay in
+  /// sight; the app bar still says what the form is.
+  bool _showHeader(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (keyboard <= 0) return true;
+    final aboveKeyboard =
+        MediaQuery.sizeOf(context).height -
+        keyboard -
+        MediaQuery.paddingOf(context).top;
+    return aboveKeyboard >= _roomForHeaderWithKeyboard;
   }
 
   bool _hasUnsavedChanges() {
@@ -447,6 +468,10 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
       _initialCategory = _category;
       _initialDate = _selectedDate;
     });
+    // Back to the top, where the shortcuts sit above the amount.
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
+    }
     _amountFocus.requestFocus();
   }
 
@@ -498,6 +523,13 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
         _primaryAccountId = shortcut.accountId;
       }
     });
+    if (shortcut.amount == null) {
+      // Only the amount is left to type, so the cursor goes there.
+      _amountFocus.requestFocus();
+    } else {
+      // Everything is filled in: the keyboard goes away, leaving Save.
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
   }
 
   @override
@@ -507,6 +539,10 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
         (!_isTransfer || widget.accounts.length > 1);
 
     final accounts = _accounts;
+    final showShortcuts =
+        _isExpense &&
+        _quickAddShortcuts.isNotEmpty &&
+        widget.accounts.isNotEmpty;
 
     return AppFormPage(
       title: _title,
@@ -520,17 +556,46 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
           children: [
             Expanded(
               child: SingleChildScrollView(
+                controller: _scrollController,
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: appFormContentPadding(context),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    AppFormHeader(
-                      title: _title,
-                      subtitle: DateFormat('EEEE, MMM d').format(_selectedDate),
-                      icon: _heroIcon,
+                    // Always one slot, so the fields below keep their place
+                    // (and the amount its focus) when the header steps
+                    // aside for the keyboard.
+                    if (_showHeader(context))
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: showShortcuts ? 14 : 18,
+                        ),
+                        child: AppFormHeader(
+                          title: _title,
+                          subtitle: DateFormat(
+                            'EEEE, MMM d',
+                          ).format(_selectedDate),
+                          icon: _heroIcon,
+                          color: _accent,
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    // Above the amount, so they stay in sight while the
+                    // keyboard is up.
+                    if (showShortcuts) ...[
+                      _QuickAddShortcuts(
+                        shortcuts: _quickAddShortcuts,
+                        onSelect: _applyShortcut,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    _AmountField(
+                      controller: _amountController,
+                      focusNode: _amountFocus,
                       color: _accent,
+                      autofocus: true,
                     ),
                     if (_savedMessage case final message?) ...[
                       const SizedBox(height: 12),
@@ -541,13 +606,6 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                         color: context.palette.emerald,
                       ),
                     ],
-                    const SizedBox(height: 18),
-                    _AmountField(
-                      controller: _amountController,
-                      focusNode: _amountFocus,
-                      color: _accent,
-                      autofocus: true,
-                    ),
                     const SizedBox(height: 16),
                     if (widget.accounts.isEmpty)
                       const _NoAccountsNotice()
@@ -593,13 +651,6 @@ class _TransactionEntrySheetState extends State<TransactionEntrySheet> {
                         ],
                       ],
                       if (!_isTransfer) ...[
-                        if (_isExpense && _quickAddShortcuts.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          _QuickAddShortcuts(
-                            shortcuts: _quickAddShortcuts,
-                            onSelect: _applyShortcut,
-                          ),
-                        ],
                         if (_mimiTime) ...[
                           const SizedBox(height: 12),
                           AppInlineNotice(
@@ -1382,33 +1433,68 @@ class _QuickAddShortcuts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = _quickAddShortcutColors(context.palette);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final chips = SingleChildScrollView(
+      key: const ValueKey('quick-add-scroll'),
+      scrollDirection: Axis.horizontal,
+      // Room to scroll the last chip clear of the fade at the end.
+      padding: const EdgeInsets.only(right: _quickAddFade),
+      child: Row(
+        children: [
+          for (var i = 0; i < shortcuts.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            _QuickAddChip(
+              shortcut: shortcuts[i],
+              color: colors[i % colors.length],
+              onSelect: onSelect,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return Row(
+      key: const ValueKey('quick-add-row'),
       children: [
-        Text(
-          'QUICK ADD',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            letterSpacing: 0.6,
+        Tooltip(
+          message: 'Quick add',
+          excludeFromSemantics: true,
+          child: Icon(
+            Icons.bolt,
+            size: 20,
+            color: muted,
+            semanticLabel: 'Quick add',
           ),
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (var i = 0; i < shortcuts.length; i++)
-              _QuickAddChip(
-                shortcut: shortcuts[i],
-                color: colors[i % colors.length],
-                onSelect: onSelect,
-              ),
-          ],
+        const SizedBox(width: 6),
+        Expanded(
+          // Scrolling the shortcuts sideways isn't dragging the form, which
+          // would put the keyboard away.
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (_) => true,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: _fadeAtEnd,
+              child: chips,
+            ),
+          ),
         ),
       ],
     );
   }
+
+  /// Fades the chips out at the end of the row, a hint that it scrolls.
+  static Shader _fadeAtEnd(Rect bounds) {
+    final start = (1 - _quickAddFade / bounds.width).clamp(0.0, 1.0);
+    return LinearGradient(
+      colors: const [Colors.black, Colors.black, Colors.transparent],
+      stops: [0, start, 1],
+    ).createShader(bounds);
+  }
 }
+
+/// How wide the fade at the end of the quick add row is.
+const _quickAddFade = 20.0;
 
 class _QuickAddChip extends StatelessWidget {
   const _QuickAddChip({
@@ -1424,7 +1510,6 @@ class _QuickAddChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ActionChip(
-      avatar: Icon(Icons.bolt_outlined, size: 16, color: color),
       label: Text(shortcut.subCategory),
       labelStyle: TextStyle(color: color, fontWeight: FontWeight.w800),
       backgroundColor: color.withValues(alpha: 0.1),
