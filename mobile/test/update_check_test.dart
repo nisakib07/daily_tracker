@@ -83,9 +83,7 @@ void main() {
     expect(find.text('Update available'), findsOneWidget);
   });
 
-  testWidgets('refreshing by hand checks again after a minute', (
-    tester,
-  ) async {
+  testWidgets('refreshing by hand checks again after a minute', (tester) async {
     final harness = _Harness(DateTime(2026, 12, 27, 10));
     await harness.pump(tester, const Size(1440, 900));
     expect(harness.checks, 1);
