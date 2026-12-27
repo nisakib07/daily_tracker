@@ -118,6 +118,14 @@ class _DashboardScreenState extends State<DashboardScreen>
   DateTime? _pinnedMonth;
   AppUpdateInfo? _updateInfo;
 
+  // The update check runs when the dashboard opens, and again when the app
+  // comes back from the background or is refreshed by hand, so a release
+  // published while the app sat open is still offered. These keep it from
+  // asking GitHub more than needed, and keep a dismissed build dismissed.
+  DateTime? _lastUpdateCheck;
+  bool _checkingForUpdate = false;
+  int? _dismissedUpdateBuild;
+
   // Recurring entries (scripts/010_recurring.sql). Dates being added or
   // skipped right now; automatic dates already tried since the app opened,
   // so one that fails isn't retried on every rebuild; what was added
@@ -189,12 +197,49 @@ class _DashboardScreenState extends State<DashboardScreen>
     unawaited(MimiTime.instance.load());
   }
 
-  Future<void> _checkForUpdate() async {
-    final info =
-        await (widget.updateChecker?.call() ??
-            AppUpdateChecker().checkForUpdate());
-    if (!mounted || info == null) return;
-    setState(() => _updateInfo = info);
+  /// How long after one update check coming back to the app checks again.
+  static const _updateRecheckAfterResume = Duration(minutes: 30);
+
+  /// How long after one update check a refresh by hand checks again.
+  static const _updateRecheckAfterRefresh = Duration(minutes: 1);
+
+  /// Asks for a newer release, unless one check is already running or the
+  /// last one was less than [minInterval] ago. A failed check (offline)
+  /// leaves any banner already shown as it is, and a build the user
+  /// dismissed isn't offered again until a newer one comes out.
+  Future<void> _checkForUpdate({Duration minInterval = Duration.zero}) async {
+    if (_checkingForUpdate) return;
+    final now = _now();
+    final last = _lastUpdateCheck;
+    if (last != null && now.difference(last) < minInterval) return;
+    _checkingForUpdate = true;
+    _lastUpdateCheck = now;
+    try {
+      final info =
+          await (widget.updateChecker?.call() ??
+              AppUpdateChecker().checkForUpdate());
+      if (!mounted || info == null) return;
+      if (info.buildNumber == _dismissedUpdateBuild) return;
+      setState(() => _updateInfo = info);
+    } catch (_) {
+      // A background check that fails just shows nothing new.
+    } finally {
+      _checkingForUpdate = false;
+    }
+  }
+
+  void _dismissUpdate() {
+    setState(() {
+      _dismissedUpdateBuild = _updateInfo?.buildNumber;
+      _updateInfo = null;
+    });
+  }
+
+  /// A refresh by hand: downloads the data again and asks for a newer
+  /// release too.
+  Future<void> _refreshByHand() {
+    unawaited(_checkForUpdate(minInterval: _updateRecheckAfterRefresh));
+    return _refresh(forceRemote: true);
   }
 
   Future<void> _launchUpdate(String url) async {
@@ -224,6 +269,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (dataSource is CachedMoneyDataSource && dataSource.hasStaleData) {
       unawaited(_refresh());
     }
+    unawaited(_checkForUpdate(minInterval: _updateRecheckAfterResume));
   }
 
   Future<DashboardSnapshot> _load() {
@@ -1195,7 +1241,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         email: widget.user.email,
         compact: compact,
         onRefresh: () {
-          _refresh(forceRemote: true);
+          _refreshByHand();
         },
         onAnalytics: _showAnalytics,
         onRecurring: _showRecurringFromMenu,
@@ -1242,7 +1288,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                           width: contentWidth,
                           height: constraints.maxHeight,
                           child: RefreshIndicator(
-                            onRefresh: () => _refresh(forceRemote: true),
+                            onRefresh: _refreshByHand,
                             child: _dashboardList(
                               context,
                               data,
@@ -1370,7 +1416,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       if (_updateInfo case final update?) ...[
         _UpdateBanner(
           onUpdate: () => _launchUpdate(update.downloadUrl),
-          onDismiss: () => setState(() => _updateInfo = null),
+          onDismiss: _dismissUpdate,
         ),
         const SizedBox(height: 12),
       ],
