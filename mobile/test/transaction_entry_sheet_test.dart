@@ -78,7 +78,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('QUICK ADD'), findsNothing);
+    expect(_quickAddRow, findsNothing);
   });
 
   testWidgets('Quick add shortcuts fill category, note, amount, and account', (
@@ -110,7 +110,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('QUICK ADD'), findsOneWidget);
+    expect(_quickAddRow, findsOneWidget);
     expect(find.textContaining('Cash'), findsNothing);
 
     await tester.tap(find.text('Rickshaw'));
@@ -260,6 +260,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+final _quickAddRow = find.byKey(const ValueKey('quick-add-row'));
 
 Future<void> _pump(WidgetTester tester, Widget child) {
   return tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: child));

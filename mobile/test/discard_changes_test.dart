@@ -35,7 +35,8 @@ void main() {
       expect(host.closed, isFalse);
       expect(tester.widget<TextFormField>(_amount).controller?.text, '250');
 
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      // An icon on a narrow phone, where Add another shares its row.
+      await tester.tap(find.byKey(const ValueKey('form-cancel')));
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsOneWidget);
       await tester.tap(find.text('Discard'));
