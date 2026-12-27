@@ -596,9 +596,7 @@ class _AddAnotherActionRow extends StatelessWidget {
             key: const ValueKey('form-save'),
             onPressed: saveEnabled ? onSave : null,
             style: saveStyle,
-            icon: isSaving
-                ? const _SavingIndicator()
-                : const Icon(Icons.check),
+            icon: isSaving ? const _SavingIndicator() : const Icon(Icons.check),
             label: saveText,
           )
         : FilledButton(

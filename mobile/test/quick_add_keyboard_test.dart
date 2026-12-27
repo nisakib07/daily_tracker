@@ -228,7 +228,7 @@ void main() {
       expect(_cutShort(tester, _save, 'Add Expense'), isFalse);
       if (size.width < 360) {
         // No room for a Cancel label: an icon that says Cancel instead.
-        expect(find.byTooltip('Cancel'), findsOneWidget);
+        expect(_tooltip('Cancel'), findsOneWidget);
         expect(find.bySemanticsLabel('Cancel'), findsOneWidget);
       } else {
         expect(_cutShort(tester, _cancel, 'Cancel'), isFalse);
@@ -333,6 +333,15 @@ final _saveAndAddAnother = find.byKey(
 );
 final _save = find.byKey(const ValueKey('form-save'));
 
+/// A tooltip by its message. find.byTooltip only sees a tooltip that reaches
+/// the semantics tree, and these leave the label to their icon so it isn't
+/// read twice.
+Finder _tooltip(String message) {
+  return find.byWidgetPredicate(
+    (widget) => widget is Tooltip && widget.message == message,
+  );
+}
+
 /// Whole on the screen: below the app bar and above the action bar, which
 /// sits on the keyboard.
 void _expectInSight(WidgetTester tester, Finder finder) {
@@ -424,7 +433,7 @@ Map<String, Object> _shortcut(
     'category': category,
     'subCategory': name,
     'accountId': accountId,
-    if (amount != null) 'amount': amount,
+    'amount': ?amount,
   };
 }
 
