@@ -11,6 +11,7 @@ import '../../core/date_times.dart';
 import '../../core/error_messages.dart';
 import '../../core/formatters.dart';
 import '../../core/theme_mode_controller.dart';
+import '../../data/app_update_checker.dart';
 import '../../data/backup_file_picker.dart';
 import '../../data/backup_restore.dart';
 import '../../data/cached_money_data_source.dart';
@@ -821,6 +822,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                             onDelete: _deleteQuickAddShortcut,
                           ),
                         ],
+                        const SizedBox(height: 22),
+                        const _BuildLabel(buildNumber: currentAppBuildNumber),
                       ],
                     ),
                   ),
@@ -829,6 +832,30 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Which release of the app this is, the number the update banner compares
+/// against GitHub's latest build-N release, so the user can tell whether
+/// they already have an update.
+class _BuildLabel extends StatelessWidget {
+  const _BuildLabel({required this.buildNumber});
+
+  /// 0 for a build made outside CI (see [currentAppBuildNumber]).
+  final int buildNumber;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      buildNumber > 0
+          ? 'Money Master · Build $buildNumber'
+          : 'Money Master · Development build',
+      key: const ValueKey('settings-build-number'),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     );
   }

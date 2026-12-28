@@ -296,7 +296,9 @@ void main() {
     );
     await _scrollToCategories(tester, subCategoryInput);
     await tester.enterText(subCategoryInput, 'Rickshaw');
-    await tester.pump();
+    // Focusing the field scrolls its caret into view with a short animation,
+    // and a scroll view ignores taps while it moves.
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('settings-quick-add-submit')));
     await tester.pumpAndSettle();
