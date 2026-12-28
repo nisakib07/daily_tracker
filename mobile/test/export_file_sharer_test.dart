@@ -77,7 +77,11 @@ void main() {
         temp
             .listSync(recursive: true)
             .whereType<File>()
-            .map((f) => f.path.substring(temp.path.length + 1))
+            // Windows lists paths with backslashes.
+            .map(
+              (f) =>
+                  f.path.substring(temp.path.length + 1).replaceAll(r'\', '/'),
+            )
             .toList()
           ..sort();
     expect(left, ['$otherFolder/photo.jpg', 'notes.txt']);
