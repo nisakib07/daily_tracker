@@ -1381,6 +1381,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// own scroll view, kept alive in an [IndexedStack] so each one stays
   /// where it was scrolled while another is open. A wide screen has the
   /// page bar above them; a phone has it at the bottom.
+  ///
+  /// The pages are kept by the stack, not by PageStorage: a PageStorageKey
+  /// on a page made every scroller inside it (the account row, the search
+  /// box) share the page's saved offset, so the account row came back
+  /// swiped to its end after Home was scrolled down and up again.
   Widget _dashboardPages(
     BuildContext context,
     DashboardSnapshot data, {
@@ -1402,7 +1407,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       for (final tab in DashboardTab.values)
         if (tab == _activeTab)
           _builtPages[tab] = _DashboardPage(
-            key: PageStorageKey<String>('dashboard-page-${tab.name}'),
+            key: ValueKey('dashboard-page-${tab.name}'),
             onRefresh: _refreshByHand,
             padding: padding,
             slivers: _pageSlivers(
@@ -1424,14 +1429,18 @@ class _DashboardScreenState extends State<DashboardScreen>
         children: pages,
       ),
     );
-    if (!wide) return stack;
-
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(contentPadding, 16, contentPadding, 0),
-          child: _DashboardTabBar(activeTab: _activeTab, onChanged: _changeTab),
-        ),
+        if (wide)
+          Padding(
+            padding: EdgeInsets.fromLTRB(contentPadding, 16, contentPadding, 0),
+            child: _DashboardTabBar(
+              activeTab: _activeTab,
+              onChanged: _changeTab,
+            ),
+          ),
+        // In this Column on phones too, so the pages, and where each one
+        // is scrolled, carry over when the screen turns wide or narrow.
         Expanded(child: stack),
       ],
     );
