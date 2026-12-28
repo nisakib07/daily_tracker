@@ -73,6 +73,7 @@ void main() {
       await _pumpDashboard(tester, size, _snapshot(food: 12500));
       await tester.pumpAndSettle();
 
+      await _openMonthDetails(tester);
       final rate = find.byKey(const ValueKey('monthly-savings-rate'));
       await _scrollTo(tester, rate);
       final text = tester.widget<Text>(rate);
@@ -92,6 +93,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await _openMonthDetails(tester);
     final rate = find.byKey(const ValueKey('monthly-savings-rate'));
     await _scrollTo(tester, rate);
     final text = tester.widget<Text>(rate);
@@ -122,6 +124,7 @@ Future<void> _pumpDashboard(
 Future<void> _openTab(WidgetTester tester, String key) async {
   if (find.byType(NavigationBar).evaluate().isNotEmpty) {
     final label = switch (key) {
+      'dashboard-tab-home' => 'Home',
       'dashboard-tab-activity' => 'Activity',
       'dashboard-tab-ledger' => 'Ledger',
       'dashboard-tab-budget' => 'Budget',
@@ -216,4 +219,13 @@ TransactionRecord _tx({
     occurredAt: _now,
     createdAt: _now,
   );
+}
+
+/// The savings rate is in this month's details, opened from Home's strip.
+Future<void> _openMonthDetails(WidgetTester tester) async {
+  final details = find.byKey(const ValueKey('home-month-details-toggle'));
+  await tester.ensureVisible(details);
+  await tester.pumpAndSettle();
+  await tester.tap(details);
+  await tester.pumpAndSettle();
 }

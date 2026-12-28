@@ -68,6 +68,34 @@ class _AnimatedMoneyState extends State<_AnimatedMoney>
   }
 }
 
+/// A money figure as wide as its parent that shrinks to fit instead of
+/// being cut off with an ellipsis. It keeps the phone's text size while
+/// there's room for it.
+class _FittedMoney extends StatelessWidget {
+  const _FittedMoney({
+    super.key,
+    required this.value,
+    this.style,
+    this.alignment = Alignment.centerLeft,
+  });
+
+  final double value;
+  final TextStyle? style;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: alignment,
+        child: _AnimatedMoney(value: value, style: style),
+      ),
+    );
+  }
+}
+
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title, this.actionLabel, this.trailing});
 

@@ -436,6 +436,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // The Monthly snapshot kept its own month.
+      final details = find.byKey(const ValueKey('home-month-details-toggle'));
+      await tester.ensureVisible(details);
+      await tester.pumpAndSettle();
+      await tester.tap(details);
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Monthly snapshot'),
         260,

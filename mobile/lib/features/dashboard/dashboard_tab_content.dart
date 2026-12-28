@@ -115,77 +115,8 @@ class _InvestmentActions {
   final ValueChanged<Investment> onUpdateValue;
 }
 
-/// The active tab, as slivers of the dashboard's scroll view. Activity
-/// builds its rows only as they're scrolled near; the other tabs are
-/// shorter and build whole.
-class _DashboardTabContent extends StatelessWidget {
-  const _DashboardTabContent({
-    required this.activeTab,
-    required this.snapshot,
-    required this.activity,
-    required this.activityActions,
-    required this.ledgerActions,
-    required this.budgetMonth,
-    required this.budgetActions,
-    required this.investmentActions,
-  });
-
-  final DashboardTab activeTab;
-  final DashboardSnapshot snapshot;
-  final _ActivityView activity;
-  final _ActivityActions activityActions;
-  final _LedgerActions ledgerActions;
-  final DateTime budgetMonth;
-  final _BudgetActions budgetActions;
-  final _InvestmentActions investmentActions;
-
-  @override
-  Widget build(BuildContext context) {
-    return switch (activeTab) {
-      DashboardTab.activity => _ActivityTab(
-        snapshot: snapshot,
-        view: activity,
-        actions: activityActions,
-      ),
-      DashboardTab.ledger => _TabBox(
-        child: _LedgerTab(
-          snapshot: snapshot,
-          onAddPerson: ledgerActions.onAddPerson,
-          onLoanAction: ledgerActions.onLoanAction,
-          onViewPerson: ledgerActions.onViewPerson,
-          onEditPerson: ledgerActions.onEditPerson,
-          onDeletePerson: ledgerActions.onDeletePerson,
-        ),
-      ),
-      DashboardTab.budget => _TabBox(
-        child: _BudgetTab(
-          snapshot: snapshot,
-          selectedMonth: budgetMonth,
-          onPreviousMonth: budgetActions.onPreviousMonth,
-          onNextMonth: budgetActions.onNextMonth,
-          onSetBudgets: budgetActions.onSetBudgets,
-          onCopyLastMonth: budgetActions.onCopyLastMonth,
-        ),
-      ),
-      DashboardTab.investments => _TabBox(
-        child: _InvestmentsTab(
-          snapshot: snapshot,
-          onNewInvestment: investmentActions.onNewInvestment,
-          onAddFunds: investmentActions.onAddFunds,
-          onRecordReturn: investmentActions.onRecordReturn,
-          onEdit: investmentActions.onEdit,
-          onSetStatus: investmentActions.onSetStatus,
-          onDelete: investmentActions.onDelete,
-          onOpen: investmentActions.onOpen,
-          onUpdateValue: investmentActions.onUpdateValue,
-        ),
-      ),
-    };
-  }
-}
-
-/// A tab built whole, laid out as it was inside the old tab switcher:
-/// centred, free to be narrower than the list.
+/// A page built whole (Ledger, Budget, Invest), laid out as it was inside
+/// the old tab switcher: centred, free to be narrower than the list.
 class _TabBox extends StatelessWidget {
   const _TabBox({required this.child});
 
@@ -194,50 +125,5 @@ class _TabBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SliverToBoxAdapter(child: Center(heightFactor: 1, child: child));
-  }
-}
-
-/// Fades the tab content in when the tab changes (the first tab shows
-/// without a fade), and gives each tab its own subtree.
-class _TabFadeIn extends StatefulWidget {
-  const _TabFadeIn({required this.tab, required this.sliver});
-
-  final DashboardTab tab;
-  final Widget sliver;
-
-  @override
-  State<_TabFadeIn> createState() => _TabFadeInState();
-}
-
-class _TabFadeInState extends State<_TabFadeIn>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-    value: 1,
-  );
-  late final Animation<double> _opacity = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOutCubic,
-  );
-
-  @override
-  void didUpdateWidget(_TabFadeIn oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.tab != widget.tab) _controller.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SliverFadeTransition(
-      opacity: _opacity,
-      sliver: KeyedSubtree(key: ValueKey(widget.tab), child: widget.sliver),
-    );
   }
 }

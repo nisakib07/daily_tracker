@@ -1,7 +1,8 @@
 part of 'dashboard_screen.dart';
 
-/// The MT tick box. While Mimi time is on it becomes a highlighted strip,
-/// since every new expense goes to Mimi until it's ticked off again.
+/// The MT tick box. Off, it's a small pill beside Home's greeting. While
+/// Mimi time is on it becomes a highlighted strip, since every new expense
+/// goes to Mimi until it's ticked off again.
 class _MimiTimeToggle extends StatelessWidget {
   const _MimiTimeToggle({required this.on, required this.onChanged});
 
@@ -12,29 +13,71 @@ class _MimiTimeToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = context.palette.violet;
     final theme = Theme.of(context);
+    if (!on) {
+      return Material(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.35,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+        child: InkWell(
+          key: const ValueKey('mimi-time-toggle'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => onChanged(true),
+          child: MergeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: false,
+                    activeColor: color,
+                    onChanged: (value) => onChanged(value ?? false),
+                  ),
+                  Text(
+                    'MT',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Mimi time',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
-      color: on
-          ? color.withValues(alpha: 0.16)
-          : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      color: color.withValues(alpha: 0.16),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: on
-              ? color.withValues(alpha: 0.6)
-              : theme.colorScheme.outlineVariant,
-        ),
+        side: BorderSide(color: color.withValues(alpha: 0.6)),
       ),
       child: InkWell(
         key: const ValueKey('mimi-time-toggle'),
         borderRadius: BorderRadius.circular(12),
-        onTap: () => onChanged(!on),
+        onTap: () => onChanged(false),
         child: MergeSemantics(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 14, 4),
             child: Row(
               children: [
                 Checkbox(
-                  value: on,
+                  value: true,
                   activeColor: color,
                   onChanged: (value) => onChanged(value ?? false),
                 ),
@@ -42,26 +85,22 @@ class _MimiTimeToggle extends StatelessWidget {
                   'MT',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w900,
-                    color: on ? color : null,
+                    color: color,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    on
-                        ? 'Mimi time is on: new expenses go to Mimi'
-                        : 'Mimi time',
+                    'Mimi time is on: new expenses go to Mimi',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: on
-                          ? theme.colorScheme.onSurface
-                          : theme.colorScheme.onSurfaceVariant,
-                      fontWeight: on ? FontWeight.w700 : null,
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                if (on) Icon(Icons.favorite, color: color, size: 18),
+                Icon(Icons.favorite, color: color, size: 18),
               ],
             ),
           ),
@@ -142,6 +181,8 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
   const _DashboardTopBar({
     required this.email,
     required this.compact,
+    required this.showRefresh,
+    required this.syncButton,
     required this.onRefresh,
     required this.onAnalytics,
     required this.onRecurring,
@@ -151,6 +192,13 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   final String? email;
   final bool compact;
+
+  /// Whether Refresh has its own button; otherwise it's in the menu (and
+  /// pull-to-refresh), leaving room for the title on a narrow phone.
+  final bool showRefresh;
+
+  /// The sync status icon; null when the data isn't kept on this phone.
+  final Widget? syncButton;
   final VoidCallback onRefresh;
   final VoidCallback onAnalytics;
   final VoidCallback onRecurring;
@@ -202,7 +250,8 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
                     ),
                   ),
                 ),
-                if (!compact)
+                ?syncButton,
+                if (showRefresh)
                   IconButton(
                     tooltip: 'Refresh',
                     onPressed: onRefresh,
@@ -211,6 +260,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
                 IconButton(
                   tooltip: 'Analytics',
                   onPressed: onAnalytics,
+                  visualDensity: compact ? VisualDensity.compact : null,
                   icon: const Icon(Icons.bar_chart_rounded),
                 ),
                 PopupMenuButton<String>(
@@ -234,7 +284,7 @@ class _DashboardTopBar extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ),
                     const PopupMenuDivider(),
-                    if (compact)
+                    if (!showRefresh)
                       const PopupMenuItem(
                         value: 'refresh',
                         child: Row(

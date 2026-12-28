@@ -82,7 +82,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('1 change waiting to sync.'), findsOneWidget);
+    // The sync icon in the top bar counts it.
+    expect(find.byTooltip('1 change waiting to sync'), findsOneWidget);
     await cache.close();
   });
 

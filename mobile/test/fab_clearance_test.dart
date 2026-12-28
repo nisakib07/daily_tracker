@@ -29,6 +29,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dashboard-tab-activity')));
+      await tester.pumpAndSettle();
 
       // Jump to the end a few times: the list's extent grows as rows near
       // the end are built.

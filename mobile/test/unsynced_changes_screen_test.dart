@@ -70,6 +70,29 @@ void main() {
     await setup.cache.close();
   });
 
+  testWidgets('the sync icon shows failed changes and opens the review', (
+    tester,
+  ) async {
+    final setup = await _setUp(failedCount: 2);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: DashboardScreen(user: _user, dataSource: setup.cache),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final icon = find.byKey(const ValueKey('sync-status-button'));
+    expect(find.byTooltip('2 changes could not be saved'), findsOneWidget);
+    expect(find.descendant(of: icon, matching: find.text('2')), findsOneWidget);
+    await tester.tap(icon);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(UnsyncedChangesScreen), findsOneWidget);
+    expect(find.text('Expense ৳251'), findsOneWidget);
+    await setup.cache.close();
+  });
+
   testWidgets('lists each failed change with its reason', (tester) async {
     final setup = await _setUp(failedCount: 2);
     await _pumpScreen(tester, setup.cache);
