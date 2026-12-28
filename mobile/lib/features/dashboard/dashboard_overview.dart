@@ -129,7 +129,9 @@ class _AccountStrip extends StatelessWidget {
     final scaled = MediaQuery.textScalerOf(context).scale(150);
     final width = scaled.clamp(150.0, 230.0).toDouble();
     return SingleChildScrollView(
-      key: const ValueKey('home-account-strip'),
+      // Its own key, so it comes back where it was swiped to after Home is
+      // scrolled away and back, not at Home's own scroll offset.
+      key: const PageStorageKey<String>('home-account-strip'),
       scrollDirection: Axis.horizontal,
       child: IntrinsicHeight(
         child: Row(

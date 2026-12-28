@@ -131,6 +131,60 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the account row stays put when Home scrolls away and back', (
+    tester,
+  ) async {
+    // Every scroller in a page used to share the page's saved offset, so
+    // after scrolling Home down and back up the account row came back
+    // swiped to its end.
+    await _pump(tester, const Size(320, 568));
+    final details = find.byKey(const ValueKey('home-month-details-toggle'));
+    await _reveal(tester, details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+    _position(tester).jumpTo(0);
+    await tester.pumpAndSettle();
+
+    expect(_strip(tester).pixels, 0);
+    await _scrollHomeAwayAndBack(tester);
+    expect(_strip(tester).pixels, 0);
+
+    // Swiped by hand, it comes back where it was left.
+    await tester.drag(find.byKey(_stripKey), const Offset(-80, 0));
+    await tester.pumpAndSettle();
+    final swiped = _strip(tester).pixels;
+    expect(swiped, greaterThan(0));
+    await _scrollHomeAwayAndBack(tester);
+    expect(_strip(tester).pixels, swiped);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pages keep their place when the screen turns wide', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const Size(390, 844),
+      snapshot: _snapshot(entries: 60, sameDay: true),
+    );
+    await _openPage(tester, DashboardTab.activity);
+    _position(tester).jumpTo(600);
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(1000, 844);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(_page('activity'), findsOneWidget);
+    expect(_position(tester).pixels, 600);
+
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(_page('activity'), findsOneWidget);
+    expect(_position(tester).pixels, 600);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the sync icon shows synced, offline and waiting changes', (
     tester,
   ) async {
@@ -313,7 +367,37 @@ Future<void> _pump(
 
 /// The page on screen; the others are kept, but offstage.
 Finder _page(String name) {
-  return find.byKey(PageStorageKey<String>('dashboard-page-$name'));
+  return find.byKey(ValueKey('dashboard-page-$name'));
+}
+
+const _stripKey = PageStorageKey<String>('home-account-strip');
+
+/// The account row's sideways scroll.
+ScrollPosition _strip(WidgetTester tester) {
+  final strip = find.byKey(_stripKey);
+  final row = find.descendant(of: strip, matching: find.byType(Scrollable));
+  return tester.state<ScrollableState>(row.first).position;
+}
+
+/// Scrolls Home to the end, far enough that the balance card is let go,
+/// then drags back up the way a finger does, frame by frame.
+Future<void> _scrollHomeAwayAndBack(WidgetTester tester) async {
+  final home = _position(tester);
+  home.jumpTo(home.maxScrollExtent);
+  await tester.pumpAndSettle();
+  expect(find.byKey(_stripKey), findsNothing);
+
+  final gesture = await tester.startGesture(
+    tester.getCenter(_dashboardScrollable()),
+  );
+  while (_position(tester).pixels > 60) {
+    await gesture.moveBy(const Offset(0, 60));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up();
+  await tester.pumpAndSettle();
+  _position(tester).jumpTo(0);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _openPage(WidgetTester tester, DashboardTab tab) async {
