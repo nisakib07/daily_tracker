@@ -132,6 +132,7 @@ Future<void> _pumpAnalytics(
 Future<void> _openTab(WidgetTester tester, String key) async {
   if (find.byType(NavigationBar).evaluate().isNotEmpty) {
     final label = switch (key) {
+      'dashboard-tab-home' => 'Home',
       'dashboard-tab-activity' => 'Activity',
       'dashboard-tab-ledger' => 'Ledger',
       'dashboard-tab-budget' => 'Budget',

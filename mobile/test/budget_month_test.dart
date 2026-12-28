@@ -179,6 +179,7 @@ void main() {
     ) async {
       await _pumpDashboard(tester, size, snapshot: _snapshot());
 
+      await _openTab(tester, 'dashboard-tab-activity');
       final modes = find.byKey(const ValueKey('activity-mode-switcher'));
       await tester.dragUntilVisible(
         modes.hitTestable(),
@@ -252,6 +253,7 @@ Future<void> _pumpDashboard(
 Future<void> _openTab(WidgetTester tester, String key) async {
   if (find.byType(NavigationBar).evaluate().isNotEmpty) {
     final label = switch (key) {
+      'dashboard-tab-home' => 'Home',
       'dashboard-tab-activity' => 'Activity',
       'dashboard-tab-ledger' => 'Ledger',
       'dashboard-tab-budget' => 'Budget',

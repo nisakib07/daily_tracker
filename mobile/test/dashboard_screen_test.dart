@@ -79,6 +79,7 @@ void main() {
       snapshotLoader: () async => _snapshot,
     );
     await tester.pumpAndSettle();
+    await _openTab(tester, 'dashboard-tab-activity');
 
     Future<Set<String>> shownAfter(String filter) async {
       final chip = find.widgetWithText(ChoiceChip, filter);
@@ -172,6 +173,7 @@ void main() {
     expect(find.text('Money Master'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await _openTab(tester, 'dashboard-tab-activity');
     final activityModes = find.byKey(const ValueKey('activity-mode-switcher'));
     await tester.scrollUntilVisible(
       activityModes,
@@ -295,11 +297,23 @@ void main() {
       const ValueKey('dashboard-topbar-content'),
     );
     final accountCard = find.byKey(const ValueKey('account-card-cash'));
+    final balanceCard = find.byKey(const ValueKey('home-balance-card'));
+    final recent = find.byKey(const ValueKey('home-recent-activity'));
 
     expect(tester.getSize(dashboardContent).width, 1120);
     expect(tester.getTopLeft(dashboardContent).dx, 160);
     expect(tester.getSize(topBarContent).width, 1120);
-    expect(tester.getSize(accountCard).height, 154);
+    // A small card in the swipeable row, not a tall tile of a grid.
+    expect(tester.getSize(accountCard).height, lessThan(200));
+    // The latest entries sit beside the cards instead of far below them.
+    expect(
+      tester.getTopLeft(recent).dx,
+      greaterThan(tester.getTopRight(balanceCard).dx),
+    );
+    expect(
+      tester.getTopLeft(recent).dy,
+      lessThan(tester.getBottomLeft(balanceCard).dy),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -370,6 +384,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No accounts found'), findsOneWidget);
+    await _scrollTo(tester, find.text('No activity yet'));
+    expect(find.text('No activity yet'), findsOneWidget);
+
+    await _openTab(tester, 'dashboard-tab-activity');
     await _scrollTo(tester, find.text('No activity found'));
     expect(find.text('No activity found'), findsOneWidget);
 
@@ -432,6 +450,7 @@ void main() {
       snapshotLoader: () async => busySnapshot,
     );
     await tester.pumpAndSettle();
+    await _openTab(tester, 'dashboard-tab-activity');
 
     await _scrollTo(tester, find.text('Load 50 older'));
     expect(find.text('Load 50 older'), findsOneWidget);
@@ -461,6 +480,10 @@ void main() {
       tester.getSize(find.byTooltip('Reconcile balance').first).height,
       greaterThanOrEqualTo(48),
     );
+    // The month's details open from the strip.
+    final details = find.byKey(const ValueKey('home-month-details-toggle'));
+    await tester.tap(details);
+    await tester.pumpAndSettle();
     expect(
       tester.getSize(find.byTooltip('Previous month').first).height,
       greaterThanOrEqualTo(48),
@@ -561,6 +584,7 @@ Future<void> _pumpDashboard(
 Future<void> _openTab(WidgetTester tester, String key) async {
   if (find.byType(NavigationBar).evaluate().isNotEmpty) {
     final label = switch (key) {
+      'dashboard-tab-home' => 'Home',
       'dashboard-tab-activity' => 'Activity',
       'dashboard-tab-ledger' => 'Ledger',
       'dashboard-tab-budget' => 'Budget',
@@ -574,7 +598,7 @@ Future<void> _openTab(WidgetTester tester, String key) async {
     );
     expect(
       navigationBar.selectedIndex,
-      ['Activity', 'Ledger', 'Budget', 'Invest'].indexOf(label),
+      ['Home', 'Activity', 'Ledger', 'Budget', 'Invest'].indexOf(label),
     );
     return;
   }

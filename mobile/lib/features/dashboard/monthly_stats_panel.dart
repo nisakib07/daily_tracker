@@ -2,14 +2,19 @@ part of 'dashboard_screen.dart';
 
 class _MonthlyStatsPanel extends StatelessWidget {
   const _MonthlyStatsPanel({
+    super.key,
     required this.snapshot,
     required this.selectedMonth,
+    required this.today,
     required this.onPrevious,
     required this.onNext,
   });
 
   final DashboardSnapshot snapshot;
   final DateTime selectedMonth;
+
+  /// From the dashboard's clock, so Next stops at this month.
+  final DateTime today;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
@@ -55,7 +60,7 @@ class _MonthlyStatsPanel extends StatelessWidget {
           return total;
         });
 
-    final nowMonth = DateTime(DateTime.now().year, DateTime.now().month);
+    final nowMonth = DateTime(today.year, today.month);
     final isCurrentMonth =
         selectedMonth.year == nowMonth.year &&
         selectedMonth.month == nowMonth.month;

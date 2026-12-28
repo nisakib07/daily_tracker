@@ -101,6 +101,9 @@ Future<void> _pumpDashboard(WidgetTester tester, Size size) async {
     ),
   );
   await tester.pumpAndSettle();
+  // Home shows only the latest few; these are about the Activity page.
+  await tester.tap(find.byKey(const ValueKey('dashboard-tab-activity')));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _search(WidgetTester tester, String query) async {

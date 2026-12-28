@@ -53,13 +53,16 @@ part 'dashboard_navigation.dart';
 part 'dashboard_overview.dart';
 part 'dashboard_shared.dart';
 part 'dashboard_tab_content.dart';
+part 'home_page.dart';
 part 'investments_tab.dart';
 part 'ledger_tab.dart';
 part 'monthly_stats_panel.dart';
 part 'quick_actions_sheet.dart';
+part 'sync_status.dart';
 part 'transaction_tile.dart';
 
-enum DashboardTab { activity, ledger, budget, investments }
+/// The dashboard's pages, in the order of the bottom bar.
+enum DashboardTab { home, activity, ledger, budget, investments }
 
 enum ActivityMode { daily, monthly }
 
@@ -101,9 +104,17 @@ class _DashboardScreenState extends State<DashboardScreen>
   StreamSubscription<int>? _cacheStatusSubscription;
   final TextEditingController _activitySearchController =
       TextEditingController();
-  final GlobalKey _tabContentKey = GlobalKey();
   bool _isMutating = false;
-  DashboardTab _activeTab = DashboardTab.activity;
+  DashboardTab _activeTab = DashboardTab.home;
+
+  /// Each page as last built. Only the page on screen is built again when
+  /// the dashboard rebuilds; the others keep their widgets (and so their
+  /// scroll position) and are brought up to date when opened again. A page
+  /// not opened yet isn't built at all.
+  final Map<DashboardTab, Widget> _builtPages = {};
+
+  /// Whether Home shows this month's details under the strip.
+  bool _monthDetailsOpen = false;
   ActivityMode _activityMode = ActivityMode.daily;
   String _typeFilter = 'all';
   String _activityAccountFilter = 'all';
@@ -1206,20 +1217,38 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   void _showSnack(String message) => showAppMessage(context, message);
 
-  void _changeTab(DashboardTab tab, {bool reveal = false}) {
+  void _changeTab(DashboardTab tab) {
+    if (tab == _activeTab) return;
     setState(() => _activeTab = tab);
-    if (!reveal) return;
+  }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final tabContext = _tabContentKey.currentContext;
-      if (!mounted || tabContext == null) return;
-      Scrollable.ensureVisible(
-        tabContext,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-        alignment: 0.02,
+  /// The sync icon's tap: failed changes open their review; otherwise a
+  /// short explanation with a button to sync now.
+  Future<void> _showSyncStatus(CachedMoneyDataSource source) async {
+    final status = _SyncStatus.of(source);
+    if (status.state == _SyncState.failed) {
+      DashboardSnapshot? snapshot;
+      try {
+        snapshot = await _snapshotFuture;
+      } catch (_) {
+        // The review still opens; it names accounts without the data.
+      }
+      if (!mounted) return;
+      await showUnsyncedChangesScreen(
+        context: context,
+        dataSource: source,
+        snapshot: snapshot,
       );
-    });
+      return;
+    }
+    final syncNow = await showModalBottomSheet<bool>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => _SyncStatusSheet(status: status, now: _now()),
+    );
+    if (!mounted || syncNow != true) return;
+    await _refreshByHand();
   }
 
   @override
@@ -1235,11 +1264,20 @@ class _DashboardScreenState extends State<DashboardScreen>
     final fabRightInset = viewportWidth > 1120
         ? (viewportWidth - 1120) / 2
         : 0.0;
+    final cached = widget.dataSource;
 
     return Scaffold(
       appBar: _DashboardTopBar(
         email: widget.user.email,
         compact: compact,
+        showRefresh: viewportWidth >= 400,
+        syncButton: cached is CachedMoneyDataSource
+            ? _SyncStatusButton(
+                status: _SyncStatus.of(cached),
+                dense: compact,
+                onPressed: () => _showSyncStatus(cached),
+              )
+            : null,
         onRefresh: () {
           _refreshByHand();
         },
@@ -1287,16 +1325,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                           key: const ValueKey('dashboard-content'),
                           width: contentWidth,
                           height: constraints.maxHeight,
-                          child: RefreshIndicator(
-                            onRefresh: _refreshByHand,
-                            child: _dashboardList(
-                              context,
-                              data,
-                              recurring: recurring,
-                              backlog: backlog,
-                              wide: wide,
-                              contentPadding: contentPadding,
-                            ),
+                          child: _dashboardPages(
+                            context,
+                            data,
+                            recurring: recurring,
+                            backlog: backlog,
+                            wide: wide,
+                            contentPadding: contentPadding,
+                            twoColumns: contentWidth >= 960,
                           ),
                         ),
                       );
@@ -1337,79 +1373,281 @@ class _DashboardScreenState extends State<DashboardScreen>
       ),
       bottomNavigationBar: wide
           ? null
-          : _MobileDashboardNav(
-              activeTab: _activeTab,
-              onChanged: (tab) => _changeTab(tab, reveal: true),
-            ),
+          : _MobileDashboardNav(activeTab: _activeTab, onChanged: _changeTab),
     );
   }
 
-  /// The dashboard's scrolling content: notices and the overview, then the
-  /// active tab. Made of slivers, so a long Activity list builds only the
-  /// rows near the screen.
-  Widget _dashboardList(
+  /// The pages: Home, Activity, Ledger, Budget and Invest, each with its
+  /// own scroll view, kept alive in an [IndexedStack] so each one stays
+  /// where it was scrolled while another is open. A wide screen has the
+  /// page bar above them; a phone has it at the bottom.
+  Widget _dashboardPages(
     BuildContext context,
     DashboardSnapshot data, {
     required RecurringOverview recurring,
     required List<RecurringDue> backlog,
     required bool wide,
     required double contentPadding,
+    required bool twoColumns,
   }) {
-    return CustomScrollView(
-      key: const ValueKey('dashboard-scroll-view'),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      slivers: [
-        SliverPadding(
-          // The bottom leaves room for the Quick actions button (56 + its
-          // 16 margin), so it doesn't cover the last row's amount and menu.
-          padding: EdgeInsets.fromLTRB(
-            contentPadding,
-            wide ? 24 : 16,
-            contentPadding,
-            wide ? 112 : 96,
-          ),
-          sliver: SliverMainAxisGroup(
-            slivers: [
-              SliverList.list(
-                children: _dashboardHeader(
-                  context,
-                  data,
-                  recurring: recurring,
-                  backlog: backlog,
-                  wide: wide,
-                ),
-              ),
-              KeyedSubtree(
-                key: _tabContentKey,
-                child: _TabFadeIn(
-                  tab: _activeTab,
-                  sliver: _DashboardTabContent(
-                    activeTab: _activeTab,
-                    snapshot: data,
-                    activity: _activityView(),
-                    activityActions: _activityActions(data),
-                    ledgerActions: _ledgerActions(data),
-                    budgetMonth: _selectedMonth,
-                    budgetActions: _budgetActions(data),
-                    investmentActions: _investmentActions(data),
-                  ),
-                ),
-              ),
-            ],
-          ),
+    // The bottom leaves room for the Quick actions button (56 + its 16
+    // margin), so it doesn't cover the last row's amount and menu.
+    final padding = EdgeInsets.fromLTRB(
+      contentPadding,
+      wide ? 20 : 16,
+      contentPadding,
+      wide ? 112 : 96,
+    );
+    final pages = [
+      for (final tab in DashboardTab.values)
+        if (tab == _activeTab)
+          _builtPages[tab] = _DashboardPage(
+            key: PageStorageKey<String>('dashboard-page-${tab.name}'),
+            onRefresh: _refreshByHand,
+            padding: padding,
+            slivers: _pageSlivers(
+              tab,
+              data,
+              recurring: recurring,
+              backlog: backlog,
+              twoColumns: twoColumns,
+            ),
+          )
+        else
+          _builtPages[tab] ?? const SizedBox.shrink(),
+    ];
+    final stack = _PageFadeIn(
+      tab: _activeTab,
+      child: IndexedStack(
+        index: _activeTab.index,
+        sizing: StackFit.expand,
+        children: pages,
+      ),
+    );
+    if (!wide) return stack;
+
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(contentPadding, 16, contentPadding, 0),
+          child: _DashboardTabBar(activeTab: _activeTab, onChanged: _changeTab),
         ),
+        Expanded(child: stack),
       ],
     );
   }
 
-  /// What's above the tabs: notices, the Mimi-time switch, the overview,
-  /// the month's figures and, on a wide screen, the tab bar.
-  List<Widget> _dashboardHeader(
+  List<Widget> _pageSlivers(
+    DashboardTab tab,
+    DashboardSnapshot data, {
+    required RecurringOverview recurring,
+    required List<RecurringDue> backlog,
+    required bool twoColumns,
+  }) {
+    return switch (tab) {
+      DashboardTab.home => _homeSlivers(
+        data,
+        recurring: recurring,
+        backlog: backlog,
+        twoColumns: twoColumns,
+      ),
+      DashboardTab.activity => [
+        _ActivityTab(
+          snapshot: data,
+          view: _activityView(),
+          actions: _activityActions(data),
+        ),
+      ],
+      DashboardTab.ledger => [
+        _TabBox(child: _ledgerTab(data, _ledgerActions(data))),
+      ],
+      DashboardTab.budget => [
+        _TabBox(child: _budgetTab(data, _budgetActions(data))),
+      ],
+      DashboardTab.investments => [
+        _TabBox(child: _investmentsTab(data, _investmentActions(data))),
+      ],
+    };
+  }
+
+  Widget _ledgerTab(DashboardSnapshot data, _LedgerActions actions) {
+    return _LedgerTab(
+      snapshot: data,
+      onAddPerson: actions.onAddPerson,
+      onLoanAction: actions.onLoanAction,
+      onViewPerson: actions.onViewPerson,
+      onEditPerson: actions.onEditPerson,
+      onDeletePerson: actions.onDeletePerson,
+    );
+  }
+
+  Widget _budgetTab(DashboardSnapshot data, _BudgetActions actions) {
+    return _BudgetTab(
+      snapshot: data,
+      selectedMonth: _selectedMonth,
+      onPreviousMonth: actions.onPreviousMonth,
+      onNextMonth: actions.onNextMonth,
+      onSetBudgets: actions.onSetBudgets,
+      onCopyLastMonth: actions.onCopyLastMonth,
+    );
+  }
+
+  Widget _investmentsTab(DashboardSnapshot data, _InvestmentActions actions) {
+    return _InvestmentsTab(
+      snapshot: data,
+      onNewInvestment: actions.onNewInvestment,
+      onAddFunds: actions.onAddFunds,
+      onRecordReturn: actions.onRecordReturn,
+      onEdit: actions.onEdit,
+      onSetStatus: actions.onSetStatus,
+      onDelete: actions.onDelete,
+      onOpen: actions.onOpen,
+      onUpdateValue: actions.onUpdateValue,
+    );
+  }
+
+  /// Home, top to bottom: notices that apply now, the greeting with the
+  /// Mimi-time box, the balance card with the accounts, today's and this
+  /// month's figures (with the month's details under them when opened),
+  /// then the latest entries. A wide screen puts the entries beside the
+  /// cards instead of under them.
+  List<Widget> _homeSlivers(
+    DashboardSnapshot data, {
+    required RecurringOverview recurring,
+    required List<RecurringDue> backlog,
+    required bool twoColumns,
+  }) {
+    final now = _now();
+    final today = _dateOnly(now);
+    final month = _monthOnly(now);
+    final balance = _BalanceCard(
+      snapshot: data,
+      onEditAccount: (item) {
+        _showAccountSheet(data, item);
+      },
+      onReconcileAccount: (item) {
+        _showAccountSheet(data, item, reconcile: true);
+      },
+      onAddAccount: () => _showAddAccount(data),
+      onShowArchived: () {
+        _showArchivedAccounts(data);
+      },
+    );
+    final strip = _TodayMonthStrip(
+      month: month,
+      today: _periodTotals(
+        data,
+        today,
+        DateTime(today.year, today.month, today.day + 1),
+      ),
+      thisMonth: _periodTotals(
+        data,
+        month,
+        DateTime(month.year, month.month + 1),
+      ),
+      detailsOpen: _monthDetailsOpen,
+      onToggleDetails: () {
+        setState(() => _monthDetailsOpen = !_monthDetailsOpen);
+      },
+    );
+    final cards = <Widget>[
+      balance,
+      const SizedBox(height: 14),
+      strip,
+      if (_monthDetailsOpen) ...[
+        const SizedBox(height: 10),
+        _MonthlyStatsPanel(
+          key: const ValueKey('home-month-details'),
+          snapshot: data,
+          selectedMonth: _selectedMonth,
+          today: now,
+          onPrevious: () => _changeMonth(-1),
+          onNext: () => _changeMonth(1),
+        ),
+      ],
+    ];
+    final recent = _RecentActivity(
+      snapshot: data,
+      onSeeAll: () => _changeTab(DashboardTab.activity),
+      onEdit: (transaction) {
+        _showEditTransactionSheet(data, transaction);
+      },
+      onDelete: _deleteTransaction,
+    );
+
+    return [
+      SliverList.list(
+        children: [
+          ..._homeNotices(
+            context,
+            data,
+            recurring: recurring,
+            backlog: backlog,
+          ),
+          ValueListenableBuilder<bool>(
+            valueListenable: MimiTime.instance.enabled,
+            builder: (context, on, _) {
+              if (on) {
+                return _MimiTimeToggle(
+                  on: true,
+                  onChanged: MimiTime.instance.setEnabled,
+                );
+              }
+              return LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  children: [
+                    Expanded(
+                      child: _HomeGreeting(email: widget.user.email, now: now),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.6,
+                      ),
+                      child: _MimiTimeToggle(
+                        on: false,
+                        onChanged: MimiTime.instance.setEnabled,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          if (twoColumns)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: cards,
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(flex: 6, child: recent),
+              ],
+            )
+          else ...[
+            ...cards,
+            const SizedBox(height: 20),
+            recent,
+          ],
+        ],
+      ),
+    ];
+  }
+
+  /// Home's notices, shown only while they apply: a newer build to
+  /// install, changes the server refused (the one sync notice left; the
+  /// rest is the icon in the top bar), and recurring entries that are due.
+  List<Widget> _homeNotices(
     BuildContext context,
     DashboardSnapshot data, {
     required RecurringOverview recurring,
     required List<RecurringDue> backlog,
-    required bool wide,
   }) {
     final cachedDataSource = widget.dataSource;
     return [
@@ -1436,24 +1674,6 @@ class _DashboardScreenState extends State<DashboardScreen>
         ),
         const SizedBox(height: 12),
       ],
-      if (cachedDataSource is CachedMoneyDataSource &&
-          cachedDataSource.pendingMutationCount > 0) ...[
-        AppInlineNotice(
-          icon: Icons.cloud_upload_outlined,
-          message:
-              '${cachedDataSource.pendingMutationCount} change${cachedDataSource.pendingMutationCount == 1 ? '' : 's'} waiting to sync.',
-        ),
-        const SizedBox(height: 12),
-      ],
-      if (cachedDataSource is CachedMoneyDataSource &&
-          cachedDataSource.lastSyncError != null) ...[
-        const AppInlineNotice(
-          icon: Icons.cloud_off_outlined,
-          message:
-              'Showing saved data. We will sync again when the connection returns.',
-        ),
-        const SizedBox(height: 12),
-      ],
       if (RecurringDueCard.hasContent(
         reminders: recurring.reminders,
         added: _recurringAdded,
@@ -1474,38 +1694,6 @@ class _DashboardScreenState extends State<DashboardScreen>
           onSkipBacklog: () => _skipRecurringBacklog(backlog),
         ),
         const SizedBox(height: 12),
-      ],
-      ValueListenableBuilder<bool>(
-        valueListenable: MimiTime.instance.enabled,
-        builder: (context, on, _) =>
-            _MimiTimeToggle(on: on, onChanged: MimiTime.instance.setEnabled),
-      ),
-      const SizedBox(height: 12),
-      _DashboardOverview(
-        snapshot: data,
-        email: widget.user.email,
-        onEditAccount: (item) {
-          _showAccountSheet(data, item);
-        },
-        onReconcileAccount: (item) {
-          _showAccountSheet(data, item, reconcile: true);
-        },
-        onAddAccount: () => _showAddAccount(data),
-        onShowArchived: () {
-          _showArchivedAccounts(data);
-        },
-      ),
-      SizedBox(height: wide ? 20 : 16),
-      _MonthlyStatsPanel(
-        snapshot: data,
-        selectedMonth: _selectedMonth,
-        onPrevious: () => _changeMonth(-1),
-        onNext: () => _changeMonth(1),
-      ),
-      SizedBox(height: wide ? 20 : 16),
-      if (wide) ...[
-        _DashboardTabBar(activeTab: _activeTab, onChanged: _changeTab),
-        const SizedBox(height: 16),
       ],
     ];
   }

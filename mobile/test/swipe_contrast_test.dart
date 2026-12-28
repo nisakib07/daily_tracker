@@ -96,6 +96,8 @@ Future<void> _pumpDashboard(WidgetTester tester, Size size) async {
     ),
   );
   await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('dashboard-tab-activity')));
+  await tester.pumpAndSettle();
 }
 
 Finder _dashboardScrollable() {

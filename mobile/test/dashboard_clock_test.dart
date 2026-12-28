@@ -24,6 +24,7 @@ void main() {
         _tx('breakfast', DateTime(today.year, today.month, today.day, 7)),
       ];
       await _pumpDashboard(tester, size, transactions, clock: () => now);
+      await _openActivity(tester);
 
       const snack = ValueKey('transaction-swipe-snack');
       const breakfast = ValueKey('transaction-swipe-breakfast');
@@ -40,7 +41,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Monthly snapshot moves into a new month ($label)', (
+    testWidgets('this month on Home moves into a new month ($label)', (
       tester,
     ) async {
       var now = DateTime(2026, 11, 30, 23);
@@ -50,6 +51,13 @@ void main() {
       ];
       await _pumpDashboard(tester, size, transactions, clock: () => now);
 
+      final month = find.byKey(const ValueKey('home-month-period'));
+      expect(tester.widget<Text>(month).data, 'Nov 2026');
+      // The month's details, opened from the strip, show the same month.
+      final details = find.byKey(const ValueKey('home-month-details-toggle'));
+      await _scrollTo(tester, details);
+      await tester.tap(details);
+      await tester.pumpAndSettle();
       await _scrollTo(tester, find.text('November 2026'));
       expect(find.text('December 2026'), findsNothing);
 
@@ -58,6 +66,12 @@ void main() {
 
       await _scrollTo(tester, find.text('December 2026'));
       expect(find.text('November 2026'), findsNothing);
+      tester.state<ScrollableState>(_dashboardScrollable()).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(month).data, 'Dec 2026');
+
+      // Activity opens on the new day.
+      await _openActivity(tester);
       const coffee = ValueKey('transaction-swipe-coffee');
       const rent = ValueKey('transaction-swipe-rent');
       await _scrollTo(tester, find.byKey(coffee));
@@ -75,6 +89,7 @@ void main() {
         _tx('snack', DateTime(today.year, today.month, today.day - 1, 22)),
       ];
       await _pumpDashboard(tester, size, transactions, clock: () => now);
+      await _openActivity(tester);
 
       // Step back from yesterday to the day before.
       final previous = find.byTooltip('Previous day');
@@ -101,6 +116,7 @@ void main() {
         _tx('snack', DateTime(today.year, today.month, today.day, 9)),
       ];
       await _pumpDashboard(tester, size, transactions, clock: DateTime.now);
+      await _openActivity(tester);
 
       final previous = find.byTooltip('Previous day');
       await _scrollTo(tester, previous);
@@ -207,4 +223,11 @@ TransactionRecord _tx(String id, DateTime date) {
     occurredAt: date,
     createdAt: date,
   );
+}
+
+/// Home shows only the latest few entries; the day and month pickers are on
+/// the Activity page.
+Future<void> _openActivity(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('dashboard-tab-activity')));
+  await tester.pumpAndSettle();
 }

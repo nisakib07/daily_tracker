@@ -456,6 +456,10 @@ void main() {
 
       Future<void> openReconcile() async {
         final button = find.byKey(const ValueKey('account-reconcile-bkash'));
+        // Along the swipeable row of accounts, then up from under the +
+        // button on a small phone.
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
         await tester.dragUntilVisible(
           button.hitTestable(),
           _dashboardScrollable(),

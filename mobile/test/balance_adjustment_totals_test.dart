@@ -22,19 +22,30 @@ void main() {
     // The balance still includes both adjustments: 25,000 - 500 - 300.
     expect(find.text('৳24,200'), findsWidgets);
 
-    final moneyIn = find.byKey(const ValueKey('activity-money-in'));
-    await _scrollTo(tester, moneyIn);
-    expect(
-      find.descendant(of: moneyIn, matching: find.text('+৳0')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('activity-money-out')),
-        matching: find.text('-৳500'),
-      ),
-      findsOneWidget,
-    );
+    // Home's today and this-month figures leave them out too.
+    for (final key in const ['home-today', 'home-month']) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('$key-income')),
+          matching: find.text('৳0'),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('$key-spent')),
+          matching: find.text('৳500'),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+
+    final details = find.byKey(const ValueKey('home-month-details-toggle'));
+    await _scrollTo(tester, details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('monthly-stat-income')),
@@ -46,6 +57,21 @@ void main() {
       find.descendant(
         of: find.byKey(const ValueKey('monthly-stat-expense')),
         matching: find.text('৳500'),
+      ),
+      findsOneWidget,
+    );
+
+    await _openTab(tester, 'dashboard-tab-activity');
+    final moneyIn = find.byKey(const ValueKey('activity-money-in'));
+    await _scrollTo(tester, moneyIn);
+    expect(
+      find.descendant(of: moneyIn, matching: find.text('+৳0')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-money-out')),
+        matching: find.text('-৳500'),
       ),
       findsOneWidget,
     );

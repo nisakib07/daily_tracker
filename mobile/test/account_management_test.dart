@@ -331,13 +331,7 @@ void main() {
       expect(find.text('CARD · ARCHIVED'), findsOneWidget);
 
       final add = find.byKey(const ValueKey('add-account-button'));
-      // On a small phone the + button covers it until the list moves up.
-      await tester.dragUntilVisible(
-        add.hitTestable(),
-        _dashboardScrollable(),
-        const Offset(0, -100),
-      );
-      await tester.pumpAndSettle();
+      await _revealOnHome(tester, add);
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(find.byType(AccountCreateSheet), findsOneWidget);
@@ -438,6 +432,19 @@ QueuedMoneyMutation _mutation(String kind, Map<String, dynamic> payload) {
     payload: payload,
     createdAt: DateTime(2026, 7, 10),
   );
+}
+
+/// Brings an account card's button on screen: along the swipeable row of
+/// accounts, then up from under the + button on a small phone.
+Future<void> _revealOnHome(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.dragUntilVisible(
+    finder.hitTestable(),
+    _dashboardScrollable(),
+    const Offset(0, -100),
+  );
+  await tester.pumpAndSettle();
 }
 
 Future<void> _pumpPage(WidgetTester tester, Size size, Widget page) async {
