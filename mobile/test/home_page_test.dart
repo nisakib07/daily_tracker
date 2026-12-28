@@ -367,8 +367,9 @@ Future<void> _flingToEnd(WidgetTester tester) async {
 List<String> _swipeIds() {
   return [
     for (final element in find.byType(Dismissible).evaluate())
-      if (element.widget.key case ValueKey<String>(:final value)
-          when value.startsWith('transaction-swipe-'))
+      if (element.widget.key case ValueKey<String>(
+        :final value,
+      ) when value.startsWith('transaction-swipe-'))
         value.substring('transaction-swipe-'.length),
   ];
 }

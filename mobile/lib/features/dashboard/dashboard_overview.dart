@@ -149,7 +149,10 @@ class _AccountStrip extends StatelessWidget {
               ),
               const SizedBox(width: 10),
             ],
-            SizedBox(width: width * 0.7, child: _AddAccountCard(onTap: onAdd)),
+            SizedBox(
+              width: width * 0.7,
+              child: _AddAccountCard(onTap: onAdd),
+            ),
           ],
         ),
       ),
